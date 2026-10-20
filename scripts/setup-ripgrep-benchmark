@@ -5,6 +5,8 @@ workspace=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 benchmark_dir="$workspace/.benchmark"
 ripgrep_dir="$benchmark_dir/ripgrep"
 ripgrep_commit=3fce3b5bb0236da2df6d99672afb8a719642eca7
+mypy_dir="$benchmark_dir/mypy"
+mypy_commit=d21cf1be4b62b4d0efe0f710468d567236fa05be
 
 if [[ -L "$benchmark_dir" || ( -e "$benchmark_dir" && ! -d "$benchmark_dir" ) ]]; then
     printf 'Error: %s must be a directory, not a file or symlink.\n' "$benchmark_dir" >&2
@@ -26,6 +28,8 @@ done
 mkdir -p "$benchmark_dir"
 git clone https://github.com/BurntSushi/ripgrep.git "$ripgrep_dir"
 git -C "$ripgrep_dir" checkout --detach "$ripgrep_commit"
+git clone https://github.com/python/mypy.git "$mypy_dir"
+git -C "$mypy_dir" checkout --detach "$mypy_commit"
 
 rg_version=$(rg --version)
 printf 'Installed ripgrep: %s\n' "${rg_version%%$'\n'*}"

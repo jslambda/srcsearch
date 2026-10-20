@@ -41,10 +41,13 @@ for benchmark_state in absent empty; do
     fi
     output=$("$test_workspace/scripts/setup-ripgrep-benchmark")
     [[ -d "$test_workspace/.benchmark/ripgrep" ]]
+    [[ -d "$test_workspace/.benchmark/mypy" ]]
     [[ "$output" == *'ripgrep 15.2.0'* ]]
     [[ "$output" == *'srcsearch 0.2.0'* ]]
     command grep -q '^git clone https://github.com/BurntSushi/ripgrep.git ' "$command_log"
     command grep -q '^git -C .* checkout --detach 3fce3b5bb0236da2df6d99672afb8a719642eca7$' "$command_log"
+    command grep -Fxq "git clone https://github.com/python/mypy.git $test_workspace/.benchmark/mypy" "$command_log"
+    command grep -Fxq "git -C $test_workspace/.benchmark/mypy checkout --detach d21cf1be4b62b4d0efe0f710468d567236fa05be" "$command_log"
     command grep -q '^cargo build --manifest-path ' "$command_log"
 done
 
