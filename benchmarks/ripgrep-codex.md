@@ -71,3 +71,26 @@ expressiveness and a coding agent can reformulate them, inspect results, and
 combine tools. Therefore these numbers do not establish that Codex answers
 better or faster with `srcsearch`; that requires isolated Codex runs with and
 without access to the index.
+
+<!--## Signature boost comparison, 2026-10-20
+
+Using a fresh index of the same pinned ripgrep checkout and the debug build of
+`srcsearch` from checkout `dfb66986e8c73c1618e6f3e9b2e88d8b2718f693`,
+reran the three fixed `srcsearch` queries with the default signature boost
+(`2.0`) and `--signature-boost 3.0`. Each setting ran seven times against the
+same index, alternating the order of the settings between runs. Times are
+median subprocess wall times; index construction is excluded.
+
+| Task | Signature boost | Relevant result rank | Returned lines | Median query time |
+| --- | ---: | --- | ---: | ---: |
+| 1. Cross-line search | 2.0 | `glue.rs` 2; `mod.rs` 4 | 10 | 15.40 ms |
+| 1. Cross-line search | 3.0 | `glue.rs` 2; `mod.rs` 4 | 10 | 15.32 ms |
+| 2. File types | 2.0 | Guide section 4 | 10 | 13.42 ms |
+| 2. File types | 3.0 | Guide section 4 | 10 | 13.22 ms |
+| 3. Exact error | 2.0 | Error construction entity absent from top 10 | 10 | 14.65 ms |
+| 3. Exact error | 3.0 | Error construction entity absent from top 10 | 10 | 15.15 ms |
+
+The complete output was identical for both settings on tasks 1 and 2. On task
+3, ranks 5–10 changed order or membership, but rank 1 remained `suggest` in
+`crates/core/flags/parse.rs` and the entity containing line 266 did not enter
+the top 10. The small timing differences do not show a meaningful speed change.-->
