@@ -63,3 +63,31 @@ order stayed the same across runs; `rg` result order varied on tasks 1–3.
 match. It also returns both cache locations and the contributor section, but
 the exact-string control is clearer with `rg`. The query pairs have different
 expressiveness and these timings do not measure an agent's total search time.
+
+## Signature boost comparison, 2026-10-23
+
+Using a fresh index of the same pinned mypy checkout and the 0.2.0 debug build
+from checkout `a39a15a8f88cd5031fd65584ff52097c1ba74688`, reran the four fixed
+`srcsearch` queries with the default signature boost (`2.0`) and
+`--signature-boost 3.0`. Each setting ran seven times against the same index,
+alternating their order between runs. Times are median subprocess wall times;
+index construction is excluded. Result order was stable across all seven runs
+of each setting.
+
+| Task | Signature boost | Relevant result rank | Returned results | Median query time |
+| --- | ---: | --- | ---: | ---: |
+| 1. Branch narrowing | 2.0 | `find_isinstance_check` 3 | 10 | 15.88 ms |
+| 1. Branch narrowing | 3.0 | `find_isinstance_check` 2 | 10 | 15.92 ms |
+| 2. Cache freshness | 2.0 | `is_fresh` 1; `find_cache_meta` 6 | 10 | 15.38 ms |
+| 2. Cache freshness | 3.0 | `is_fresh` 1; `find_cache_meta` 6 | 10 | 15.57 ms |
+| 3. Run one test | 2.0 | “Running tests” section 1 | 10 | 13.49 ms |
+| 3. Run one test | 3.0 | “Running tests” section 1 | 10 | 13.52 ms |
+| 4. Exact error | 2.0 | Containing class 2; constructing method 6 | 10 | 19.34 ms |
+| 4. Exact error | 3.0 | Containing class 2; constructing method 19 (outside top 10) | 10 | 19.33 ms |
+
+The higher boost improves the branch-narrowing target by one rank, leaves both
+cache targets and the contributor section unchanged, and moves the exact-error
+construction method out of the top 10. The documentation-scope query does not
+search signatures, so its results are identical at both settings. These four
+queries do not support changing the default boost to `3.0`; the timing
+differences are too small to interpret as a speed change.
