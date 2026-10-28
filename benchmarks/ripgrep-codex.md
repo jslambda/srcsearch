@@ -19,7 +19,7 @@ search strategies for either tool.
   `3fce3b5bb0236da2df6d99672afb8a719642eca7`. ripgrep is assumed to be checked out in `.benchmark/ripgrep`.
 - srcsearch: `0.2.0`, built from this checkout
 - `rg`: local `ripgrep 15.2.0`
-- Index build is outside the query timings. Build it once, then run all
+- Build the index once, then run all
   searches from the ripgrep directory against that same index.
 
 ```sh
@@ -45,32 +45,29 @@ For each output, record the rank of the first result pointing into the answer
 location. A `srcsearch` result counts when its entity or Markdown section
 contains that location; an `rg` result counts when its line is in that entity
 or section. For task 1, record both implementation locations. Also record
-the number of returned lines. For repeatable latency measurements, run each
-command seven times, discard no runs, and report the median wall time. Query
-latency excludes index build time and says little about an agent's total time.
+the number of returned lines.
 
 ## Local run, 2026-09-21
 
 The index was freshly built from the pinned checkout. Results below use the
-fixed commands above. Times are medians of seven local subprocess runs
-on this machine; they are context, not a general speed comparison.
+fixed commands above.
 
-| Task | Tool | Relevant result rank | Returned lines | Median query time |
-| --- | --- | --- | ---: | ---: |
-| 1 | `rg` | No line in either implementation unit | 13 | 7.64 ms |
-| 1 | `srcsearch` | `glue.rs` 2; `mod.rs` 4 | 10 | 14.78 ms |
-| 2 | `rg` | Guide section lines at 8 and 9 | 54 | 6.47 ms |
-| 2 | `srcsearch` | Guide section 4 | 10 | 12.97 ms |
-| 3 | `rg` | Error construction line 1 | 1 | 7.41 ms |
-| 3 | `srcsearch` | No entity containing line 266 in top 10; rank 1 is another entity in `parse.rs` | 10 | 14.15 ms |
+| Task | Tool | Relevant result rank | Returned lines |
+| --- | --- | --- | ---: |
+| 1 | `rg` | No line in either implementation unit | 13 |
+| 1 | `srcsearch` | `glue.rs` 2; `mod.rs` 4 | 10 |
+| 2 | `rg` | Guide section lines at 8 and 9 | 54 |
+| 2 | `srcsearch` | Guide section 4 | 10 |
+| 3 | `rg` | Error construction line 1 | 1 |
+| 3 | `srcsearch` | No entity containing line 266 in top 10; rank 1 is another entity in `parse.rs` | 10 |
 
 This suggests `srcsearch` is useful as an **additional discovery tool** for
 the cross-line implementation question, and possibly for documentation
 discovery. The exact-string control favors `rg`. The fixed queries differ in
 expressiveness and a coding agent can reformulate them, inspect results, and
-combine tools. Therefore these numbers do not establish that Codex answers
-better or faster with `srcsearch`; that requires isolated Codex runs with and
-without access to the index.
+combine tools. These retrieval results do not establish how Codex answers with
+`srcsearch`; that requires isolated Codex runs with and without access to the
+index.
 
 <!--## Signature boost comparison, 2026-10-20
 
@@ -78,19 +75,18 @@ Using a fresh index of the same pinned ripgrep checkout and the debug build of
 `srcsearch` from checkout `dfb66986e8c73c1618e6f3e9b2e88d8b2718f693`,
 reran the three fixed `srcsearch` queries with the default signature boost
 (`2.0`) and `--signature-boost 3.0`. Each setting ran seven times against the
-same index, alternating the order of the settings between runs. Times are
-median subprocess wall times; index construction is excluded.
+same index, alternating the order of the settings between runs.
 
-| Task | Signature boost | Relevant result rank | Returned lines | Median query time |
-| --- | ---: | --- | ---: | ---: |
-| 1. Cross-line search | 2.0 | `glue.rs` 2; `mod.rs` 4 | 10 | 15.40 ms |
-| 1. Cross-line search | 3.0 | `glue.rs` 2; `mod.rs` 4 | 10 | 15.32 ms |
-| 2. File types | 2.0 | Guide section 4 | 10 | 13.42 ms |
-| 2. File types | 3.0 | Guide section 4 | 10 | 13.22 ms |
-| 3. Exact error | 2.0 | Error construction entity absent from top 10 | 10 | 14.65 ms |
-| 3. Exact error | 3.0 | Error construction entity absent from top 10 | 10 | 15.15 ms |
+| Task | Signature boost | Relevant result rank | Returned lines |
+| --- | ---: | --- | ---: |
+| 1. Cross-line search | 2.0 | `glue.rs` 2; `mod.rs` 4 | 10 |
+| 1. Cross-line search | 3.0 | `glue.rs` 2; `mod.rs` 4 | 10 |
+| 2. File types | 2.0 | Guide section 4 | 10 |
+| 2. File types | 3.0 | Guide section 4 | 10 |
+| 3. Exact error | 2.0 | Error construction entity absent from top 10 | 10 |
+| 3. Exact error | 3.0 | Error construction entity absent from top 10 | 10 |
 
 The complete output was identical for both settings on tasks 1 and 2. On task
 3, ranks 5–10 changed order or membership, but rank 1 remained `suggest` in
 `crates/core/flags/parse.rs` and the entity containing line 266 did not enter
-the top 10. The small timing differences do not show a meaningful speed change.-->
+the top 10.-->
