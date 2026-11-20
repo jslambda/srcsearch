@@ -1492,6 +1492,40 @@ mod tests {
     }
 
     #[test]
+    fn searches_rust_name_case_sensitively() {
+        let output_dir = temp_path("search-index-rust-name-case-sensitive");
+        let records = vec![SearchRecord::RustIndexEntry(IndexEntry {
+            kind: "struct".to_string(),
+            name: "SearchClient".to_string(),
+            file: "src/lib.rs".to_string(),
+            line_start: 1,
+            line_end: 1,
+            signature: "pub struct SearchClient;".to_string(),
+            doc_summary: None,
+            doc: None,
+        })];
+        write_tantivy_index(&records, &output_dir, None).expect("index write should succeed");
+
+        let hits = search_tantivy_index(&output_dir, "name:SearchClient", 10, SearchScope::All)
+            .expect("search should succeed");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].record_type, "rust");
+        assert_eq!(hits[0].name.as_deref(), Some("SearchClient"));
+
+        for query in [
+            "name:searchclient",
+            "name:SEARCHCLIENT",
+            "name:searchClient",
+        ] {
+            let hits = search_tantivy_index(&output_dir, query, 10, SearchScope::All)
+                .expect("search should succeed");
+            assert!(hits.is_empty(), "name should not match {query}");
+        }
+
+        let _ = fs::remove_dir_all(&output_dir);
+    }
+
+    #[test]
     fn searches_tantivy_index_with_doc_scope_excludes_code_and_signature() {
         let output_dir = temp_path("search-index-doc-scope");
         let records = vec![
