@@ -157,7 +157,15 @@ Example JSON result payload:
 Notes:
 
 - Queries run against `title`, `body_text`, and Rust `doc` fields use stemming, so inflected forms (for example `running` vs `run`) may match.
-- Source search hits include `qualified_name`; Python methods use their class-qualified form (for example `Client.fetch`) so identically named methods can be distinguished in text and JSON output.
+- Python methods use class-qualified names such as `Client.fetch`. Rust methods and associated functions have their own results and use names such as `Client::fetch` or `<Client as Fetch>::fetch`, based on the type and trait as written in the `impl`. The enclosing `impl` remains searchable.
+- In the default search scope, qualified names contribute case-insensitive terms. A query like `client fetch` can match `Client::fetch` or `Client.fetch`.
+- Explicit `qualified_name:` queries are case-sensitive and match the whole name. Quote Rust names so Tantivy treats `::` as part of the name. Use `name:fetch` to find symbols by their bare name.
+- Rebuild an existing index to include qualified-name terms in default searches. Rust entries in JSON output include `qualified_name` when present.
+
+```sh
+srcsearch search -i .srcsearch -q 'qualified_name:"Client::fetch"'
+srcsearch search -i .srcsearch -q 'qualified_name:"<Client as Fetch>::fetch"'
+```
 
 ### Convenience scripts
 
