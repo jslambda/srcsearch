@@ -1,6 +1,5 @@
-use rust2json::{IndexEntry, build_index};
+use rust2json::{IndexEntry, build_index, write_index_to};
 use std::path::PathBuf;
-use std::process::Command;
 
 fn find_entry<'a>(entries: &'a [IndexEntry], kind: &str, name: &str) -> Option<&'a IndexEntry> {
     entries.iter().find(|e| e.kind == kind && e.name == name)
@@ -26,18 +25,19 @@ fn indexes_sample_crate() {
 }
 
 #[test]
-fn prints_usage_with_help_flag() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rust2json"))
-        .arg("--help")
-        .output()
-        .expect("run binary");
+fn writes_sample_index_as_json() {
+    let root = PathBuf::from("tests/data/sample_crate");
+    let entries = build_index(&root).expect("index build");
+    let mut output = Vec::new();
+    write_index_to(&entries, &mut output).expect("write index");
 
-    assert!(output.status.success());
-
-    let stdout = String::from_utf8(output.stdout).expect("utf8");
-    assert!(
-        stdout.to_lowercase().contains("usage"),
-        "expected usage output, got: {}",
-        stdout
-    );
+    let records: Vec<serde_json::Value> =
+        serde_json::from_slice(&output).expect("parse index JSON");
+    assert_eq!(records.len(), entries.len());
+    let greeter = records
+        .iter()
+        .find(|record| record["kind"] == "struct" && record["name"] == "Greeter")
+        .expect("serialized Greeter struct");
+    assert_eq!(greeter["doc_summary"], "Greeter struct.");
+    assert!(greeter.get("qualified_name").is_none());
 }
