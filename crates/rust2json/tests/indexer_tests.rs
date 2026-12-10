@@ -22,6 +22,12 @@ fn indexes_sample_crate() {
             .iter()
             .any(|e| e.kind == "impl" && e.signature.contains("Greeter"))
     );
+
+    let greeting = find_entry(&entries, "fn", "greeting").expect("Greeter::greeting method");
+    assert_eq!(
+        greeting.qualified_name.as_deref(),
+        Some("Greeter::greeting")
+    );
 }
 
 #[test]
