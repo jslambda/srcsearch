@@ -6,6 +6,8 @@ Indexing qualified names as searchable terms improved owner-and-method lookup. T
 
 The current implementation needs more work before shipping. Top-10 coverage on the fixed benchmark set fell from 8 of 10 target locations to 6 of 10, and a quoted phrase triggered a Tantivy panic during score explanation.
 
+> **Note** — The `client fetch` result comes from a separate probe using a synthetic test fixture in [src/lib.rs](src/lib.rs#L1574). Neither [the ripgrep benchmark](benchmarks/ripgrep-codex.md) nor [the mypy benchmark](benchmarks/mypy-codex.md) includes this query.
+
 ## Change and benchmark setup
 
 Default search now indexes case-insensitive terms from Rust and Python qualified names, such as `Client::fetch` and `Client.fetch`, in a separate field with a 4.0 boost. Explicit queries such as `qualified_name:"Client::fetch"` still match the whole name case-sensitively. Existing indexes need a rebuild to include the new field.
