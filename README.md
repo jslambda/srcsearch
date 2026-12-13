@@ -97,6 +97,9 @@ cargo run -- search --index-dir index --query target --signature-boost 3.0
 
 `--signature-boost` accepts `2.0` (default), `3.0`, or `4.0`. It affects ranking
 when `--scope all` includes `signature`; `--scope doc` excludes that field.
+Markdown body text (`body_text`) receives a 3.0 boost in
+`--scope doc` and 2.0 in `--scope all`. In both scopes, Markdown titles receive a 4.0
+boost and source documentation (`doc`) receives a 2.0 boost.
 
 JSON output:
 

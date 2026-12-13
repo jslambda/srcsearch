@@ -982,9 +982,13 @@ pub fn search_tantivy_index_with_explain(
     if let Some(field) = qualified_name_terms {
         query_parser.set_field_boost(field, 4.0);
     }
+    let body_boost = match scope {
+        SearchScope::All => 2.0,
+        SearchScope::Doc => 3.0,
+    };
     query_parser.set_field_boost(doc_field, 2.0);
     query_parser.set_field_boost(signature, signature_boost);
-    query_parser.set_field_boost(body_text, 2.0);
+    query_parser.set_field_boost(body_text, body_boost);
     query_parser.set_field_boost(code_field, 1.0);
     let parsed_query = query_parser.parse_query(query).map_err(|err| {
         io::Error::new(
@@ -1735,6 +1739,21 @@ mod tests {
             .expect("search should succeed");
         assert_eq!(docs_hits.len(), 1);
         assert_eq!(docs_hits[0].record_type, "markdown");
+
+        // Isolate each field so other matches cannot affect the score comparison.
+        let score = |query, scope| {
+            let hits = search_tantivy_index(&output_dir, query, 10, scope).unwrap();
+            assert_eq!(hits.len(), 1);
+            hits[0].score
+        };
+        let all_body = score("body_text:tantivy", SearchScope::All);
+        let scoped_body = score("body_text:tantivy", SearchScope::Doc);
+        assert!(all_body > 0.0);
+        assert!((scoped_body / all_body - 1.5).abs() < 1e-5);
+        assert_eq!(
+            score("doc:tantivy", SearchScope::All),
+            score("doc:tantivy", SearchScope::Doc)
+        );
 
         let _ = fs::remove_dir_all(&output_dir);
     }
