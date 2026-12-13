@@ -892,7 +892,7 @@ pub fn search_tantivy_index(
     search_tantivy_index_with_explain(index_dir, query, limit, scope, false, 2.0)
         .map(|hits| hits.into_iter().map(|entry| entry.hit).collect())
 }
-/// Executes search with a signature boost of 2.0, 3.0, or 4.0 and optional score explanations.
+/// Returns hits in descending score order with a signature boost of 2.0, 3.0, or 4.0 and optional score explanations.
 pub fn search_tantivy_index_with_explain(
     index_dir: &Path,
     query: &str,
@@ -1004,7 +1004,7 @@ pub fn search_tantivy_index_with_explain(
         )
     })?;
     let top_docs = searcher
-        .search(&parsed_query, &TopDocs::with_limit(limit))
+        .search(&parsed_query, &TopDocs::with_limit(limit).order_by_score())
         .map_err(|err| {
             io::Error::new(
                 io::ErrorKind::Other,
@@ -1320,7 +1320,7 @@ mod tests {
         let documents = searcher
             .search(
                 &tantivy::query::AllQuery,
-                &tantivy::collector::TopDocs::with_limit(2),
+                &tantivy::collector::TopDocs::with_limit(2).order_by_score(),
             )
             .expect("documents should be searchable");
         let rust_document = documents
@@ -1773,6 +1773,12 @@ mod tests {
 
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].file_path, "README.md");
+        assert!(hits[0].score > hits[1].score);
+
+        let best = search_tantivy_index(&output_dir, "boost target", 1, SearchScope::All)
+            .expect("limited search should succeed");
+        assert_eq!(best.len(), 1);
+        assert_eq!(best[0].file_path, hits[0].file_path);
 
         let _ = fs::remove_dir_all(&output_dir);
     }

@@ -80,7 +80,7 @@ fn indexes_rust_code_between_line_bounds() -> std::result::Result<(), Box<dyn st
     let searcher = reader.searcher();
     let docs = searcher.search(
         &tantivy::query::AllQuery,
-        &tantivy::collector::TopDocs::with_limit(20),
+        &tantivy::collector::TopDocs::with_limit(20).order_by_score(),
     )?;
 
     let mut saw_snippet = false;
