@@ -21,13 +21,14 @@ use std::error::Error;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use tantivy::query::{BooleanQuery, EnableScoring, Explanation, Occur, Query, QueryParser};
 use tantivy::schema::{
     Field, INDEXED, IndexRecordOption, STORED, STRING, Schema, TEXT, TextFieldIndexing,
     TextOptions, Value,
 };
 use tantivy::tokenizer::{Language, LowerCaser, SimpleTokenizer, Stemmer, TextAnalyzer};
+use tantivy::{DocAddress, Searcher, collector::TopDocs};
 use tantivy::{Index, Score, TantivyDocument, Term, doc};
-use tantivy::{collector::TopDocs, query::QueryParser};
 
 pub type AppResult<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -1027,15 +1028,20 @@ pub fn search_tantivy_index_with_explain(
                 .map(ToOwned::to_owned)
         };
         let (expl, explanation) = if idx < explain_count {
-            let raw_explanation = parsed_query
-                .explain(&searcher, doc_address)
-                .map(|result| format!("{result:#?}"))
-                .map_err(|err| {
-                    io::Error::new(
-                        io::ErrorKind::Other,
-                        format!("failed to explain tantivy hit: {err}"),
-                    )
-                })?;
+            let raw_explanation = explain_hit(
+                parsed_query.as_ref(),
+                &searcher,
+                doc_address,
+                score,
+                query.contains('^'),
+            )
+            .map(|result| format!("{result:#?}"))
+            .map_err(|err| {
+                io::Error::new(
+                    io::ErrorKind::Other,
+                    format!("failed to explain tantivy hit: {err}"),
+                )
+            })?;
             (
                 extract_matching_terms(&raw_explanation, &schema),
                 if explain {
@@ -1070,6 +1076,51 @@ pub fn search_tantivy_index_with_explain(
     }
 
     Ok(hits_with_explanations)
+}
+
+// Tantivy 0.25 explains every positive Boolean clause, even when it did not
+// match. A phrase scorer already past this document cannot seek backwards.
+// Walk positional queries ourselves and explain only matching children.
+fn explain_hit(
+    query: &dyn Query,
+    searcher: &Searcher,
+    address: DocAddress,
+    score: Score,
+    explicit_boost: bool,
+) -> tantivy::Result<Explanation> {
+    let mut positional = false;
+    query.query_terms(&mut |_, positions| positional |= positions);
+    if !positional {
+        return query.explain(searcher, address);
+    }
+    let Some(boolean) = query.downcast_ref::<BooleanQuery>() else {
+        // An explicit boost can hide a whole Boolean group behind an opaque
+        // BoostQuery. Its score is safe to report, but its children aren't.
+        if explicit_boost && query.is::<tantivy::query::BoostQuery>() {
+            return Ok(Explanation::new("Boosted phrase query", score));
+        }
+        return query.explain(searcher, address);
+    };
+
+    let reader = searcher.segment_reader(address.segment_ord);
+    let mut explanation = Explanation::new("BooleanClause. sum of ...", score);
+    for (occur, clause) in boolean.clauses() {
+        if *occur == Occur::MustNot {
+            continue;
+        }
+        let weight = clause.weight(EnableScoring::enabled_from_searcher(searcher))?;
+        let mut scorer = weight.scorer(reader, 1.0)?;
+        if scorer.doc() <= address.doc_id && scorer.seek(address.doc_id) == address.doc_id {
+            explanation.add_detail(explain_hit(
+                clause.as_ref(),
+                searcher,
+                address,
+                scorer.score(),
+                explicit_boost,
+            )?);
+        }
+    }
+    Ok(explanation)
 }
 
 /// Rewrites Tantivy explanation field identifiers to schema field names for readability.
@@ -1555,6 +1606,15 @@ mod tests {
         let index = project_root.join("index");
         write_tantivy_index(&records, &index, Some(&project_root)).unwrap();
         let search = |query| search_tantivy_index(&index, query, 10, SearchScope::All).unwrap();
+
+        let phrase_hits = search(r#""client fetch""#);
+        assert!(
+            phrase_hits
+                .iter()
+                .any(|hit| hit.qualified_name.as_deref() == Some("Client::fetch"))
+        );
+        assert!(search(r#""fetch client""#).is_empty());
+        assert_eq!(search(r#""client fetch"^2"#).len(), phrase_hits.len());
 
         let hits = search(r#"qualified_name:"Client::fetch""#);
         assert_eq!(hits.len(), 1);

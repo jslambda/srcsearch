@@ -401,3 +401,54 @@ fn index_target_directory_skips_ignored_directories()
     fs::remove_dir_all(&root)?;
     Ok(())
 }
+
+#[test]
+fn cli_search_explains_quoted_phrase_matching_only_qualified_name() -> srcsearch::AppResult<()> {
+    use std::{fs, process::Command, time::SystemTime};
+
+    let unique = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("srcsearch-phrase-{unique}"));
+    fs::create_dir_all(&root)?;
+    // Both words occur in the signature, but only the qualified name has them in order.
+    fs::write(
+        root.join("lib.rs"),
+        "struct Client;\nimpl Client {\n    pub fn fetch(&self, client: Client) {}\n}\n",
+    )?;
+    let index = root.join("index");
+    write_tantivy_index(&index_project(&root)?, &index, Some(&root))?;
+    for explain in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_srcsearch"));
+        command.arg("search").arg("--index-dir").arg(&index).args([
+            "--query",
+            r#""client fetch""#,
+            "--json",
+        ]);
+        if explain {
+            command.arg("--explain");
+        }
+        let output = command.output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let hits: Vec<srcsearch::SearchHitWithExplanation> =
+            serde_json::from_slice(&output.stdout)?;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].hit.qualified_name.as_deref(), Some("Client::fetch"));
+        assert_eq!(hits[0].explanation.is_some(), explain);
+        if explain {
+            assert!(
+                hits[0]
+                    .explanation
+                    .as_ref()
+                    .unwrap()
+                    .contains("Phrase Scorer")
+            );
+        }
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
