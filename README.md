@@ -115,8 +115,9 @@ entry identifies a query `term` and the indexed `field` in which it matched. Thi
 explanation is included even without `--explain`. Hits after the top four have an empty
 list.
 
-`--explain` additionally asks Tantivy for its complete score explanation for those top
-four hits. The flag is most useful with `--json`, where each result contains a `hit`
+`--explain` additionally shows the score breakdown for those top four hits.
+For explicitly boosted phrase queries such as `"client fetch"^2`, a boosted clause
+may show only its total score. The flag is most useful with `--json`, where each result contains a `hit`
 payload, the detailed `explanation` string (or `null` after the fourth hit), and
 `explanation_short`.
 
