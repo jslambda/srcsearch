@@ -97,6 +97,9 @@ cargo run -- search --index-dir index --query target --signature-boost 3.0
 
 `--signature-boost` accepts `2.0` (default), `3.0`, or `4.0`. It affects ranking
 when `--scope all` includes `signature`; `--scope doc` excludes that field.
+Markdown body text (`body_text`) receives a 3.0 boost in
+`--scope doc` and 2.0 in `--scope all`. In both scopes, Markdown titles receive a 4.0
+boost and source documentation (`doc`) receives a 2.0 boost.
 
 JSON output:
 
@@ -115,8 +118,9 @@ entry identifies a query `term` and the indexed `field` in which it matched. Thi
 explanation is included even without `--explain`. Hits after the top four have an empty
 list.
 
-`--explain` additionally asks Tantivy for its complete score explanation for those top
-four hits. The flag is most useful with `--json`, where each result contains a `hit`
+`--explain` additionally shows the score breakdown for those top four hits.
+For explicitly boosted phrase queries such as `"client fetch"^2`, a boosted clause
+may show only its total score. The flag is most useful with `--json`, where each result contains a `hit`
 payload, the detailed `explanation` string (or `null` after the fourth hit), and
 `explanation_short`.
 
@@ -157,7 +161,15 @@ Example JSON result payload:
 Notes:
 
 - Queries run against `title`, `body_text`, and Rust `doc` fields use stemming, so inflected forms (for example `running` vs `run`) may match.
-- Source search hits include `qualified_name`; Python methods use their class-qualified form (for example `Client.fetch`) so identically named methods can be distinguished in text and JSON output.
+- Python methods use class-qualified names such as `Client.fetch`. Rust methods and associated functions have their own results and use names such as `Client::fetch` or `<Client as Fetch>::fetch`, based on the type and trait as written in the `impl`. The enclosing `impl` remains searchable.
+- In the default search scope, qualified names contribute case-insensitive terms. A query like `client fetch` can match `Client::fetch` or `Client.fetch`.
+- Explicit `qualified_name:` queries are case-sensitive and match the whole name. Quote Rust names so Tantivy treats `::` as part of the name. Use `name:fetch` to find symbols by their bare name.
+- Rebuild an existing index to include qualified-name terms in default searches. Rust entries in JSON output include `qualified_name` when present.
+
+```sh
+srcsearch search -i .srcsearch -q 'qualified_name:"Client::fetch"'
+srcsearch search -i .srcsearch -q 'qualified_name:"<Client as Fetch>::fetch"'
+```
 
 ### Convenience scripts
 

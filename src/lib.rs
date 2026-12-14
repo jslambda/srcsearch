@@ -21,13 +21,14 @@ use std::error::Error;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use tantivy::query::{BooleanQuery, EnableScoring, Explanation, Occur, Query, QueryParser};
 use tantivy::schema::{
     Field, INDEXED, IndexRecordOption, STORED, STRING, Schema, TEXT, TextFieldIndexing,
     TextOptions, Value,
 };
 use tantivy::tokenizer::{Language, LowerCaser, SimpleTokenizer, Stemmer, TextAnalyzer};
+use tantivy::{DocAddress, Searcher, collector::TopDocs};
 use tantivy::{Index, Score, TantivyDocument, Term, doc};
-use tantivy::{collector::TopDocs, query::QueryParser};
 
 pub type AppResult<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -256,7 +257,7 @@ impl From<&RustIndexEntry> for IndexEntryDef {
         Self {
             kind: entry.kind.clone(),
             name: entry.name.clone(),
-            qualified_name: None,
+            qualified_name: entry.qualified_name.clone(),
             file: entry.file.clone(),
             line_start: entry.line_start,
             line_end: entry.line_end,
@@ -272,6 +273,7 @@ impl From<IndexEntryDef> for RustIndexEntry {
         Self {
             kind: entry.kind,
             name: entry.name,
+            qualified_name: entry.qualified_name,
             file: entry.file,
             line_start: entry.line_start,
             line_end: entry.line_end,
@@ -319,6 +321,7 @@ fn clone_rust_index_entry(entry: &RustIndexEntry) -> RustIndexEntry {
     RustIndexEntry {
         kind: entry.kind.clone(),
         name: entry.name.clone(),
+        qualified_name: entry.qualified_name.clone(),
         file: entry.file.clone(),
         line_start: entry.line_start,
         line_end: entry.line_end,
@@ -725,6 +728,8 @@ fn build_tantivy_schema() -> Schema {
     schema_builder.add_text_field("title", doc_text_options.clone());
     schema_builder.add_text_field("name", STRING | STORED);
     schema_builder.add_text_field("qualified_name", STRING | STORED);
+    // Index the components separately for case-insensitive keyword and phrase searches.
+    schema_builder.add_text_field("qualified_name_terms", TEXT);
     schema_builder.add_text_field("kind", STRING | STORED);
     schema_builder.add_text_field("signature", TEXT | STORED);
     schema_builder.add_text_field("body_text", doc_text_options.clone());
@@ -751,6 +756,7 @@ struct TantivySchemaFields {
     title: Field,
     name: Field,
     qualified_name: Field,
+    qualified_name_terms: Option<Field>,
     kind: Field,
     signature: Field,
     body_text: Field,
@@ -769,6 +775,7 @@ impl TantivySchemaFields {
             title: get_tantivy_doc_field(schema, "title")?,
             name: get_tantivy_doc_field(schema, "name")?,
             qualified_name: get_tantivy_doc_field(schema, "qualified_name")?,
+            qualified_name_terms: schema.get_field("qualified_name_terms").ok(),
             kind: get_tantivy_doc_field(schema, "kind")?,
             signature: get_tantivy_doc_field(schema, "signature")?,
             body_text: get_tantivy_doc_field(schema, "body_text")?,
@@ -818,6 +825,12 @@ fn build_tantivy_document(
                 schema_fields.line_start => u64::from(entry.line_start),
                 schema_fields.line_end => u64::from(entry.line_end),
             );
+            if let Some(qualified_name) = &entry.qualified_name {
+                document.add_text(schema_fields.qualified_name, qualified_name);
+                if let Some(field) = schema_fields.qualified_name_terms {
+                    document.add_text(field, qualified_name);
+                }
+            }
             if let Some(doc_text) = &entry.doc {
                 document.add_text(schema_fields.doc_field, doc_text);
             }
@@ -841,6 +854,9 @@ fn build_tantivy_document(
                 schema_fields.line_start => u64::from(entry.line_start),
                 schema_fields.line_end => u64::from(entry.line_end),
             );
+            if let Some(field) = schema_fields.qualified_name_terms {
+                document.add_text(field, &entry.qualified_name);
+            }
             if let Some(doc_text) = &entry.doc {
                 document.add_text(schema_fields.doc_field, doc_text);
             }
@@ -877,7 +893,7 @@ pub fn search_tantivy_index(
     search_tantivy_index_with_explain(index_dir, query, limit, scope, false, 2.0)
         .map(|hits| hits.into_iter().map(|entry| entry.hit).collect())
 }
-/// Executes search with a signature boost of 2.0, 3.0, or 4.0 and optional score explanations.
+/// Returns hits in descending score order with a signature boost of 2.0, 3.0, or 4.0 and optional score explanations.
 pub fn search_tantivy_index_with_explain(
     index_dir: &Path,
     query: &str,
@@ -935,6 +951,7 @@ pub fn search_tantivy_index_with_explain(
     let title = get_tantivy_doc_field(&schema, "title")?;
     let name = get_tantivy_doc_field(&schema, "name")?;
     let qualified_name = schema.get_field("qualified_name").ok();
+    let qualified_name_terms = schema.get_field("qualified_name_terms").ok();
     let signature = get_tantivy_doc_field(&schema, "signature")?;
     let body_text = get_tantivy_doc_field(&schema, "body_text")?;
     let doc_field = get_tantivy_doc_field(&schema, "doc")?;
@@ -951,6 +968,7 @@ pub fn search_tantivy_index_with_explain(
         SearchScope::All => {
             let mut fields = vec![title, body_text, name, signature, doc_field, code_field];
             fields.extend(qualified_name);
+            fields.extend(qualified_name_terms);
             fields
         }
         SearchScope::Doc => vec![title, body_text, doc_field],
@@ -961,9 +979,16 @@ pub fn search_tantivy_index_with_explain(
     if let Some(qualified_name) = qualified_name {
         query_parser.set_field_boost(qualified_name, 4.0);
     }
+    if let Some(field) = qualified_name_terms {
+        query_parser.set_field_boost(field, 4.0);
+    }
+    let body_boost = match scope {
+        SearchScope::All => 2.0,
+        SearchScope::Doc => 3.0,
+    };
     query_parser.set_field_boost(doc_field, 2.0);
     query_parser.set_field_boost(signature, signature_boost);
-    query_parser.set_field_boost(body_text, 2.0);
+    query_parser.set_field_boost(body_text, body_boost);
     query_parser.set_field_boost(code_field, 1.0);
     let parsed_query = query_parser.parse_query(query).map_err(|err| {
         io::Error::new(
@@ -984,7 +1009,7 @@ pub fn search_tantivy_index_with_explain(
         )
     })?;
     let top_docs = searcher
-        .search(&parsed_query, &TopDocs::with_limit(limit))
+        .search(&parsed_query, &TopDocs::with_limit(limit).order_by_score())
         .map_err(|err| {
             io::Error::new(
                 io::ErrorKind::Other,
@@ -1007,15 +1032,20 @@ pub fn search_tantivy_index_with_explain(
                 .map(ToOwned::to_owned)
         };
         let (expl, explanation) = if idx < explain_count {
-            let raw_explanation = parsed_query
-                .explain(&searcher, doc_address)
-                .map(|result| format!("{result:#?}"))
-                .map_err(|err| {
-                    io::Error::new(
-                        io::ErrorKind::Other,
-                        format!("failed to explain tantivy hit: {err}"),
-                    )
-                })?;
+            let raw_explanation = explain_hit(
+                parsed_query.as_ref(),
+                &searcher,
+                doc_address,
+                score,
+                query.contains('^'),
+            )
+            .map(|result| format!("{result:#?}"))
+            .map_err(|err| {
+                io::Error::new(
+                    io::ErrorKind::Other,
+                    format!("failed to explain tantivy hit: {err}"),
+                )
+            })?;
             (
                 extract_matching_terms(&raw_explanation, &schema),
                 if explain {
@@ -1050,6 +1080,51 @@ pub fn search_tantivy_index_with_explain(
     }
 
     Ok(hits_with_explanations)
+}
+
+// Tantivy 0.25 explains every positive Boolean clause, even when it did not
+// match. A phrase scorer already past this document cannot seek backwards.
+// Walk positional queries ourselves and explain only matching children.
+fn explain_hit(
+    query: &dyn Query,
+    searcher: &Searcher,
+    address: DocAddress,
+    score: Score,
+    explicit_boost: bool,
+) -> tantivy::Result<Explanation> {
+    let mut positional = false;
+    query.query_terms(&mut |_, positions| positional |= positions);
+    if !positional {
+        return query.explain(searcher, address);
+    }
+    let Some(boolean) = query.downcast_ref::<BooleanQuery>() else {
+        // An explicit boost can hide a whole Boolean group behind an opaque
+        // BoostQuery. Its score is safe to report, but its children aren't.
+        if explicit_boost && query.is::<tantivy::query::BoostQuery>() {
+            return Ok(Explanation::new("Boosted phrase query", score));
+        }
+        return query.explain(searcher, address);
+    };
+
+    let reader = searcher.segment_reader(address.segment_ord);
+    let mut explanation = Explanation::new("BooleanClause. sum of ...", score);
+    for (occur, clause) in boolean.clauses() {
+        if *occur == Occur::MustNot {
+            continue;
+        }
+        let weight = clause.weight(EnableScoring::enabled_from_searcher(searcher))?;
+        let mut scorer = weight.scorer(reader, 1.0)?;
+        if scorer.doc() <= address.doc_id && scorer.seek(address.doc_id) == address.doc_id {
+            explanation.add_detail(explain_hit(
+                clause.as_ref(),
+                searcher,
+                address,
+                scorer.score(),
+                explicit_boost,
+            )?);
+        }
+    }
+    Ok(explanation)
 }
 
 /// Rewrites Tantivy explanation field identifiers to schema field names for readability.
@@ -1275,6 +1350,7 @@ mod tests {
             },
             SearchRecord::RustIndexEntry(IndexEntry {
                 kind: "fn".to_string(),
+                qualified_name: None,
                 name: "write_tantivy_index".to_string(),
                 file: "src/lib.rs".to_string(),
                 line_start: 10,
@@ -1299,7 +1375,7 @@ mod tests {
         let documents = searcher
             .search(
                 &tantivy::query::AllQuery,
-                &tantivy::collector::TopDocs::with_limit(2),
+                &tantivy::collector::TopDocs::with_limit(2).order_by_score(),
             )
             .expect("documents should be searchable");
         let rust_document = documents
@@ -1421,6 +1497,7 @@ mod tests {
         let fixture_root = Path::new("tests/fixtures/simple_project");
         let entry = IndexEntry {
             kind: "fn".to_string(),
+            qualified_name: None,
             name: "add_one".to_string(),
             file: "src/lib.rs".to_string(),
             line_start: 4,
@@ -1457,6 +1534,7 @@ mod tests {
             },
             SearchRecord::RustIndexEntry(IndexEntry {
                 kind: "fn".to_string(),
+                qualified_name: None,
                 name: "search_tantivy_index".to_string(),
                 file: "src/lib.rs".to_string(),
                 line_start: 100,
@@ -1492,10 +1570,107 @@ mod tests {
     }
 
     #[test]
+    fn searches_rust_impl_functions_by_qualified_name() {
+        let project_root = temp_path("rust-qualified-name-project");
+        fs::create_dir_all(&project_root).unwrap();
+        fs::write(
+            project_root.join("lib.rs"),
+            concat!(
+                "mod clients {\n",
+                "    struct Client;\n",
+                "    impl Client {\n",
+                "        /// Retrieves items.\n",
+                "        pub fn fetch(&self) {}\n",
+                "    }\n",
+                "    trait Fetch { fn fetch(&self); }\n",
+                "    impl Fetch for Client {\n",
+                "        fn fetch(&self) {}\n",
+                "    }\n",
+                "    struct OtherClient;\n",
+                "    impl OtherClient { fn fetch(&self) {} }\n",
+                "}\n",
+            ),
+        )
+        .unwrap();
+        fs::write(
+            project_root.join("loader.py"),
+            "class Loader:\n    def load(self):\n        pass\n",
+        )
+        .unwrap();
+
+        let records = super::index_project(&project_root).unwrap();
+        let serialized = serde_json::to_string(&records).unwrap();
+        let records: Vec<SearchRecord> = serde_json::from_str(&serialized).unwrap();
+        assert!(records.iter().any(|record| matches!(
+            record,
+            SearchRecord::RustIndexEntry(entry)
+                if entry.kind == "impl" && entry.name == "Client"
+        )));
+
+        let index = project_root.join("index");
+        write_tantivy_index(&records, &index, Some(&project_root)).unwrap();
+        let search = |query| search_tantivy_index(&index, query, 10, SearchScope::All).unwrap();
+
+        let phrase_hits = search(r#""client fetch""#);
+        assert!(
+            phrase_hits
+                .iter()
+                .any(|hit| hit.qualified_name.as_deref() == Some("Client::fetch"))
+        );
+        assert!(search(r#""fetch client""#).is_empty());
+        assert_eq!(search(r#""client fetch"^2"#).len(), phrase_hits.len());
+
+        let hits = search(r#"qualified_name:"Client::fetch""#);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].qualified_name.as_deref(), Some("Client::fetch"));
+        assert_eq!(hits[0].file_path, "lib.rs");
+        assert_eq!(hits[0].line_start, Some(4));
+        assert_eq!(hits[0].line_end, Some(5));
+        assert_eq!(hits[0].signature.as_deref(), Some("pub fn fetch (& self)"));
+        assert_eq!(
+            search(r#"qualified_name:"<Client as Fetch>::fetch""#).len(),
+            1
+        );
+        assert_eq!(search("name:fetch").len(), 3);
+        assert!(search(r#"qualified_name:"client::fetch""#).is_empty());
+        assert!(search("qualified_name:fetch").is_empty());
+        for (query, qualified_name) in [
+            ("client fetch", "Client::fetch"),
+            ("loader load", "Loader.load"),
+        ] {
+            let hits =
+                search_tantivy_index_with_explain(&index, query, 10, SearchScope::All, true, 2.0)
+                    .unwrap();
+            let hit = hits
+                .iter()
+                .find(|hit| hit.hit.qualified_name.as_deref() == Some(qualified_name))
+                .unwrap();
+            for term in query.split_whitespace() {
+                assert!(hit.explanation_short.contains(&MatchedTerm {
+                    field: "qualified_name_terms".to_string(),
+                    term: term.to_string(),
+                }));
+            }
+        }
+        assert!(
+            search_tantivy_index(&index, "client fetch", 10, SearchScope::Doc)
+                .unwrap()
+                .is_empty()
+        );
+
+        let doc_hits = search_tantivy_index(&index, "retrieve", 10, SearchScope::Doc).unwrap();
+        assert_eq!(doc_hits.len(), 1);
+        assert_eq!(doc_hits[0].qualified_name.as_deref(), Some("Client::fetch"));
+
+        let _ = fs::remove_dir_all(&project_root);
+    }
+
+    #[test]
     fn searches_rust_name_case_sensitively() {
         let output_dir = temp_path("search-index-rust-name-case-sensitive");
         let records = vec![SearchRecord::RustIndexEntry(IndexEntry {
             kind: "struct".to_string(),
+            qualified_name: None,
             name: "SearchClient".to_string(),
             file: "src/lib.rs".to_string(),
             line_start: 1,
@@ -1543,6 +1718,7 @@ mod tests {
             },
             SearchRecord::RustIndexEntry(IndexEntry {
                 kind: "fn".to_string(),
+                qualified_name: None,
                 name: "search_tantivy_index".to_string(),
                 file: "src/lib.rs".to_string(),
                 line_start: 100,
@@ -1563,6 +1739,21 @@ mod tests {
             .expect("search should succeed");
         assert_eq!(docs_hits.len(), 1);
         assert_eq!(docs_hits[0].record_type, "markdown");
+
+        // Isolate each field so other matches cannot affect the score comparison.
+        let score = |query, scope| {
+            let hits = search_tantivy_index(&output_dir, query, 10, scope).unwrap();
+            assert_eq!(hits.len(), 1);
+            hits[0].score
+        };
+        let all_body = score("body_text:tantivy", SearchScope::All);
+        let scoped_body = score("body_text:tantivy", SearchScope::Doc);
+        assert!(all_body > 0.0);
+        assert!((scoped_body / all_body - 1.5).abs() < 1e-5);
+        assert_eq!(
+            score("doc:tantivy", SearchScope::All),
+            score("doc:tantivy", SearchScope::Doc)
+        );
 
         let _ = fs::remove_dir_all(&output_dir);
     }
@@ -1661,6 +1852,12 @@ mod tests {
 
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].file_path, "README.md");
+        assert!(hits[0].score > hits[1].score);
+
+        let best = search_tantivy_index(&output_dir, "boost target", 1, SearchScope::All)
+            .expect("limited search should succeed");
+        assert_eq!(best.len(), 1);
+        assert_eq!(best[0].file_path, hits[0].file_path);
 
         let _ = fs::remove_dir_all(&output_dir);
     }
@@ -1703,6 +1900,7 @@ mod tests {
 
         let rust_record = SearchRecord::RustIndexEntry(IndexEntry {
             kind: "fn".to_string(),
+            qualified_name: None,
             name: "helper".to_string(),
             file: "src/lib.rs".to_string(),
             line_start: 1,
@@ -1729,6 +1927,7 @@ mod tests {
         let output_dir = temp_path("search-index-signature-boost");
         let records = vec![SearchRecord::RustIndexEntry(IndexEntry {
             kind: "fn".to_string(),
+            qualified_name: None,
             name: "helper".to_string(),
             file: "src/lib.rs".to_string(),
             line_start: 1,
