@@ -49,8 +49,8 @@ the number of returned lines.
 
 ## Local run, 2026-09-21
 
-The index was freshly built from the pinned checkout. Results below use the
-fixed commands above.
+The index was freshly built from the pinned checkout. This run used `rg`
+15.2.0 and the fixed commands above.
 
 | Task | Tool | Relevant result rank | Returned lines |
 | --- | --- | --- | ---: |
@@ -75,7 +75,9 @@ Using a fresh index of the same pinned ripgrep checkout and the debug build of
 `srcsearch` from checkout `dfb66986e8c73c1618e6f3e9b2e88d8b2718f693`,
 reran the three fixed `srcsearch` queries with the default signature boost
 (`2.0`) and `--signature-boost 3.0`. Each setting ran seven times against the
-same index, alternating the order of the settings between runs.
+same index, alternating the order of the settings between runs. The `rg`
+15.2.0 baseline is in the previous table. This comparison reran only
+`srcsearch`.
 
 | Task | Signature boost | Relevant result rank | Returned lines |
 | --- | ---: | --- | ---: |
@@ -106,8 +108,9 @@ rg -n -i "${type_name}.*${method}" -g '*.rs' .
 
 The debug build of `srcsearch` 0.2.0 ran without `--explain`. Ranks start
 at 1. Score the enclosing `impl` and the method definition as separate
-results. A dash means no separate hit in the top 10. The last column
-counts all matching lines from `rg` 16.0.0. None was the method definition.
+results. A dash means no separate hit in the top 10. This run used `rg`
+16.0.0. The last column counts all matching lines. None was the method
+definition.
 
 | Query | Source file | Impl line | Method line | Impl rank | Method rank | rg lines |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

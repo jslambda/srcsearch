@@ -42,9 +42,9 @@ in an order that can vary, so a relevant rank may be a range.
 
 ## Local run, 2026-10-20
 
-The index was freshly built from the pinned checkout. Output line counts and
-`srcsearch` result order stayed the same across runs; `rg` result order varied
-on tasks 1–3.
+The index was freshly built from the pinned checkout. This run used `rg`
+15.2.0. Output line counts and `srcsearch` result order stayed the same across
+runs; `rg` result order varied on tasks 1–3.
 
 | Task | Tool | Relevant result rank | Returned lines |
 | --- | --- | --- | ---: |
@@ -69,7 +69,8 @@ from checkout `a39a15a8f88cd5031fd65584ff52097c1ba74688`, reran the four fixed
 `srcsearch` queries with the default signature boost (`2.0`) and
 `--signature-boost 3.0`. Each setting ran seven times against the same index,
 alternating their order between runs. Result order was stable across all seven
-runs of each setting.
+runs of each setting. The `rg` 15.2.0 baseline is in the previous table. This
+comparison reran only `srcsearch`.
 
 | Task | Signature boost | Relevant result rank | Returned results |
 | --- | ---: | --- | ---: |
@@ -103,8 +104,9 @@ rg -n -i "${type_name}.*${method}" -g '*.py' .
 
 The debug build of `srcsearch` 0.2.0 ran without `--explain`. Ranks start
 at 1. Score the enclosing `class` and the method definition as separate
-results. A dash means no separate hit in the top 10. The last column
-counts all matching lines from `rg` 16.0.0. None was the method definition.
+results. A dash means no separate hit in the top 10. This run used `rg`
+16.0.0. The last column counts all matching lines. None was the method
+definition.
 
 | Query | Source file | Class line | Method line | Class rank | Method rank | rg lines |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
