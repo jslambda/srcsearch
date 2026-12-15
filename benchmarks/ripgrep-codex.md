@@ -90,3 +90,39 @@ The complete output was identical for both settings on tasks 1 and 2. On task
 3, ranks 5–10 changed order or membership, but rank 1 remained `suggest` in
 `crates/core/flags/parse.rs` and the entity containing line 266 did not enter
 the top 10.-->
+
+## Type and method searches, 2026-12-15
+
+Where is each method defined? From the pinned ripgrep checkout, use the
+index and shell variables from setup. Set `type_name` and `method` to the
+two words in each query. The first example runs as follows.
+
+```sh
+type_name=SearcherBuilder
+method=build
+rg -n -i "${type_name}.*${method}" -g '*.rs' .
+"$srcsearch_bin" search -i "$bench_index" -q "$type_name $method" -l 10
+```
+
+The debug build of `srcsearch` 0.2.0 ran without `--explain`. Ranks start
+at 1. Score the enclosing `impl` and the method definition as separate
+results. A dash means no separate hit in the top 10. The last column
+counts all matching lines from `rg` 16.0.0. None was the method definition.
+
+| Query | Source file | Impl line | Method line | Impl rank | Method rank | rg lines |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `SearcherBuilder build` | `crates/searcher/src/searcher/mod.rs` | 308 | 315 | 2 | — | 7 |
+| `OverrideBuilder add` | `crates/ignore/src/overrides.rs` | 119 | 142 | 1 | — | 1 |
+| `SummaryBuilder build` | `crates/printer/src/summary.rs` | 151 | 175 | 1 | — | 3 |
+| `WalkBuilder add` | `crates/ignore/src/walk.rs` | 545 | 722 | 1 | — | 3 |
+| `WalkParallel run` | `crates/ignore/src/walk.rs` | 1424 | 1428 | 2 | — | 0 |
+| `Types matched` | `crates/ignore/src/types.rs` | 224 | 263 | 2 | — | 2 |
+| `Gitignore matched` | `crates/ignore/src/gitignore.rs` | 90 | 202 | 2 | — | 6 |
+| `RegexMatcherBuilder build` | `crates/regex/src/matcher.rs` | 34 | 45 | 2 | — | 19 |
+| `RegexMatcherBuilder build` | `crates/pcre2/src/matcher.rs` | 20 | 37 | 3 | — | 19 |
+| `GlobMatcher is_match` | `crates/globset/src/glob.rs` | 140 | 142 | 1 | — | 0 |
+| `GlobSet is_match` | `crates/globset/src/lib.rs` | 314 | 342 | 2 | — | 0 |
+
+All 10 queries returned the relevant `impl` blocks within the top three.
+`RegexMatcherBuilder build` has two targets, one in each regex engine.
+The two rows share the same 19 matching lines from one `rg` search.

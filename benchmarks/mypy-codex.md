@@ -87,3 +87,41 @@ cache targets and the contributor section unchanged, and moves the exact-error
 construction method out of the top 10. The documentation-scope query does not
 search signatures, so its results are identical at both settings. These four
 queries do not support changing the default boost to `3.0`.
+
+## Class and method searches, 2026-12-15
+
+Where is each method defined? From the pinned mypy checkout, use the
+index and shell variables from setup. Set `type_name` and `method` to the
+two words in each query. The first example runs as follows.
+
+```sh
+type_name=State
+method=is_fresh
+rg -n -i "${type_name}.*${method}" -g '*.py' .
+"$srcsearch_bin" search -i "$bench_index" -q "$type_name $method" -l 10
+```
+
+The debug build of `srcsearch` 0.2.0 ran without `--explain`. Ranks start
+at 1. Score the enclosing `class` and the method definition as separate
+results. A dash means no separate hit in the top 10. The last column
+counts all matching lines from `rg` 16.0.0. None was the method definition.
+
+| Query | Source file | Class line | Method line | Class rank | Method rank | rg lines |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `State is_fresh` | `mypy/build.py` | 2627 | 3074 | 1 | 2 | 2 |
+| `FindModuleCache find_module` | `mypy/modulefinder.py` | 172 | 309 | 1 | 3 | 0 |
+| `TypeChecker find_isinstance_check` | `mypy/checker.py` | 387 | 6686 | 1 | 2 | 0 |
+| `ExpressionChecker check_call` | `mypy/checkexpr.py` | 288 | 1559 | 1 | 2 | 0 |
+| `SemanticAnalyzer lookup_qualified` | `mypy/semanal.py` | 380 | 6844 | 1 | 7 | 1 |
+| `Options clone_for_module` | `mypy/options.py` | 102 | 597 | 2 | 1 | 10 |
+| `TypeInfo has_base` | `mypy/nodes.py` | 3634 | 4146 | 1 | 2 | 0 |
+| `MypyFile serialize` | `mypy/nodes.py` | 444 | 572 | 1 | 4 | 1 |
+| `TypeInfo serialize` | `mypy/nodes.py` | 3634 | 4232 | 1 | — | 1 |
+| `Errors report` | `mypy/errors.py` | 436 | 594 | 1 | 5 | 51 |
+| `MessageBuilder report` | `mypy/messages.py` | 163 | 239 | 1 | 3 | 0 |
+| `MessageBuilder fail` | `mypy/messages.py` | 163 | 273 | 1 | — | 1 |
+
+All 12 classes ranked first or second. Ten methods appeared in the top 10,
+including seven in the top three. For `TypeInfo serialize`, several other
+classes' `serialize` methods appeared before the cutoff. For `State`, the
+class result starts at its decorator on line 2626.
