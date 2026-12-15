@@ -1,9 +1,9 @@
 # Evaluate a `srcsearch` change
 
-Use the recorded results in the [mypy benchmark](mypy-codex.md) and the
-[ripgrep benchmark](ripgrep-codex.md) as the baseline. Compare the candidate
-against the fixed first queries and the class, type, and method queries in
-both guides. The benchmarks measure retrieval ranks and hit counts.
+Use the current baseline sections in the [mypy benchmark](mypy-codex.md#current-baseline)
+and the [ripgrep benchmark](ripgrep-codex.md#current-baseline). Compare the
+candidate against the fixed first queries and the class, type, and method
+queries in both guides. The benchmarks measure retrieval ranks and hit counts.
 
 ## Set up the candidate run
 
@@ -64,4 +64,4 @@ If a difference could come from changes already present before the candidate,
 rerun the affected queries against the pre-change revision with a fresh index
 under the same conditions. Report that comparison alongside the documented
 baseline so the reader can see which differences are attributable to the
-candidate. Keep the recorded tables as the baseline during evaluation.
+candidate. Keep the current baseline fixed during evaluation.

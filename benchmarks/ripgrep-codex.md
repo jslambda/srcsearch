@@ -18,7 +18,7 @@ search strategies for either tool.
 - ripgrep: `.benchmark/ripgrep`, commit
   `3fce3b5bb0236da2df6d99672afb8a719642eca7`. ripgrep is assumed to be checked out in `.benchmark/ripgrep`.
 - srcsearch: `0.2.0`, built from this checkout
-- `rg`: local `ripgrep 15.2.0`
+- `rg`: record the installed version and compare it with the [current baseline](#current-baseline).
 - Build the index once, then run all
   searches from the ripgrep directory against that same index.
 
@@ -129,3 +129,28 @@ definition.
 All 10 queries returned the relevant `impl` blocks within the top three.
 `RegexMatcherBuilder build` has two targets, one in each regex engine.
 The two rows share the same 19 matching lines from one `rg` search.
+
+## Current baseline
+
+Verified on 2026-12-15 with a clean `srcsearch` 0.2.0 debug build at
+`8da456b1f54b40ff3f81336ef3a14c8de4db4ba6`, a fresh index of ripgrep at
+`3fce3b5bb0236da2df6d99672afb8a719642eca7`, and `rg` 16.0.0 (revision
+`669cb4c755`). Each `srcsearch` query used the default signature boost of `2.0`
+and returned 10 hits. All 26 scored target ranks matched the pre-change build
+at `e90d18c` and reproduced on a repeat run.
+
+### Fixed first queries
+
+| Task | `srcsearch` target ranks | `rg` target ranks in this run | `rg` lines |
+| --- | --- | --- | ---: |
+| 1. Cross-line search | `glue.rs` 2; `mod.rs` 4 | No line in either implementation unit | 13 |
+| 2. File types | “Manual filtering: file types” section 4 | First line in the section at result 21 | 54 |
+| 3. Exact error | Error construction absent from the top 10 | Error construction at result 1 | 1 |
+
+### Type and method queries
+
+The verified rerun reproduced all the ranks and line counts in the
+[type and method table](#type-and-method-searches-2026-12-15). Use that table
+as the baseline for these queries. All 11 target `impl` blocks ranked in the
+top three across the 10 queries. Each method definition was outside the top 10
+as a separate hit.

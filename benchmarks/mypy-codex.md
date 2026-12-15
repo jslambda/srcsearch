@@ -11,7 +11,7 @@ unbiased estimate of search performance.
 - mypy: `.benchmark/mypy`, commit
   `d21cf1be4b62b4d0efe0f710468d567236fa05be`.
 - `srcsearch`: 0.2.0 debug build from this checkout.
-- `rg`: local ripgrep 15.2.0.
+- `rg`: record the installed version and compare it with the [current baseline](#current-baseline).
 - Build a fresh index once. `srcsearch` indexes
   Python source and Markdown, but not mypy's reStructuredText documentation.
 
@@ -127,3 +127,44 @@ All 12 classes ranked first or second. Ten methods appeared in the top 10,
 including seven in the top three. For `TypeInfo serialize`, several other
 classes' `serialize` methods appeared before the cutoff. For `State`, the
 class result starts at its decorator on line 2626.
+
+## Current baseline
+
+Verified on 2026-12-15 with a clean `srcsearch` 0.2.0 debug build at
+`8da456b1f54b40ff3f81336ef3a14c8de4db4ba6`, a fresh index of mypy at
+`d21cf1be4b62b4d0efe0f710468d567236fa05be`, and `rg` 16.0.0 (revision
+`669cb4c755`). Each `srcsearch` query used the default signature boost of `2.0`
+and returned 10 hits. Repeat runs reproduced every scored target rank.
+
+### Fixed first queries
+
+| Task | `srcsearch` target ranks | `rg` target ranks in this run | `rg` lines |
+| --- | --- | --- | ---: |
+| 1. Branch narrowing | `TypeChecker.find_isinstance_check` 2 | No line in the method | 12 |
+| 2. Cache freshness | `State.is_fresh` 1; `find_cache_meta` 6 | `State.is_fresh` 3; no line in `find_cache_meta` | 3 |
+| 3. Run one test | “Running tests” section 1 | Section starts at result 1; single-test example at results 7–8 | 74 |
+| 4. Exact error | `ModuleNotFoundReason` 2; `error_message_templates` 6 | Error construction at results 1–2 | 2 |
+
+### Class and method queries
+
+Source locations and commands are in the [class and method searches](#class-and-method-searches-2026-12-15) above.
+
+| Query | Class rank | Method rank | `rg` lines |
+| --- | ---: | ---: | ---: |
+| `State is_fresh` | 2 | 1 | 2 |
+| `FindModuleCache find_module` | 6 | 1 | 0 |
+| `TypeChecker find_isinstance_check` | 3 | 1 | 0 |
+| `ExpressionChecker check_call` | 3 | 1 | 0 |
+| `SemanticAnalyzer lookup_qualified` | 2 | 1 | 1 |
+| `Options clone_for_module` | 2 | 1 | 10 |
+| `TypeInfo has_base` | 2 | 1 | 0 |
+| `MypyFile serialize` | 2 | 1 | 1 |
+| `TypeInfo serialize` | 2 | 1 | 1 |
+| `Errors report` | 4 | 1 | 51 |
+| `MessageBuilder report` | 5 | 1 | 0 |
+| `MessageBuilder fail` | 3 | 1 | 1 |
+
+All 12 methods ranked first. `TypeInfo.serialize` and `MessageBuilder.fail`
+entered the top 10 after the addition of `qualified_name_terms`. All 12
+enclosing classes remained in the top six. The branch-narrowing target moved
+from rank 3 to rank 2 against the pre-change build at `e90d18c`.
