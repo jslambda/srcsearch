@@ -6,3 +6,4 @@
  - Update README.md when either public API or command line interface is changed.
  - Do not add tests when updating documentation.
  - Do not run tests when updating documentation or comments.
+ - When evaluating how a `srcsearch` change affects retrieval, follow [the benchmark runbook](benchmarks/README.md) and compare the candidate results with the documented baseline.
