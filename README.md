@@ -110,15 +110,10 @@ Explain top scores:
 cargo run -- search --index-dir index --query quickstart --json --explain
 ```
 
-Search results include an `explanation_short` list for each of the top four hits. Each
-entry identifies a query `term` and the indexed `field` in which it matched. This compact
-explanation is included even without `--explain`. Hits after the top four have an empty
-list.
-
-`--explain` additionally asks Tantivy for its complete score explanation for those top
-four hits. The flag is most useful with `--json`, where each result contains a `hit`
-payload, the detailed `explanation` string (or `null` after the fourth hit), and
-`explanation_short`.
+With `--explain`, Tantivy computes score explanations for the top four hits.
+In `--json` output, `explanation` contains the full explanation and
+`explanation_short` lists matching terms and fields. Without `--explain`, or
+after the fourth hit, these fields are `null` and `[]`, respectively.
 
 Example JSON result payload:
 

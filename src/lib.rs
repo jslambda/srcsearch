@@ -1006,7 +1006,7 @@ pub fn search_tantivy_index_with_explain(
                 .and_then(|value| value.as_str())
                 .map(ToOwned::to_owned)
         };
-        let (expl, explanation) = if idx < explain_count {
+        let (expl, explanation) = if explain && idx < explain_count {
             let raw_explanation = parsed_query
                 .explain(&searcher, doc_address)
                 .map(|result| format!("{result:#?}"))
@@ -1018,11 +1018,7 @@ pub fn search_tantivy_index_with_explain(
                 })?;
             (
                 extract_matching_terms(&raw_explanation, &schema),
-                if explain {
-                    replace_explanation_field_indices(&raw_explanation, &schema)
-                } else {
-                    None
-                },
+                replace_explanation_field_indices(&raw_explanation, &schema),
             )
         } else {
             (Vec::new(), None)
@@ -1866,6 +1862,22 @@ mod tests {
             }]
         );
         assert!(hits[4].explanation_short.is_empty());
+
+        let plain = search_tantivy_index_with_explain(
+            &output_dir,
+            "quickstart",
+            10,
+            SearchScope::All,
+            false,
+            2.0,
+        )
+        .unwrap();
+        assert_eq!(plain.len(), hits.len());
+        assert!(
+            plain
+                .iter()
+                .all(|hit| hit.explanation.is_none() && hit.explanation_short.is_empty())
+        );
 
         let _ = fs::remove_dir_all(&output_dir);
     }
