@@ -27,11 +27,15 @@ use tantivy::schema::{
 };
 use tantivy::tokenizer::{Language, LowerCaser, SimpleTokenizer, Stemmer, TextAnalyzer};
 use tantivy::{Index, Score, TantivyDocument, Term, doc};
-use tantivy::{collector::TopDocs, query::QueryParser};
+use tantivy::{
+    collector::TopDocs,
+    query::{BooleanQuery, Occur, QueryParser},
+};
 
 pub type AppResult<T> = std::result::Result<T, Box<dyn Error>>;
 
 const DOC_TEXT_ANALYZER: &str = "doc_text_en_stem";
+const QUALIFIED_NAME_MATCH_BOOST: Score = 12.0;
 
 #[derive(Debug)]
 pub enum SearchRecord {
@@ -621,6 +625,7 @@ pub fn write_tantivy_index(
 }
 
 /// Updates an existing Tantivy index by deleting changed files and re-adding their current records.
+/// Existing indexes retain their original schema.
 pub fn update_tantivy_index(
     records: &[SearchRecord],
     index_dir: &Path,
@@ -725,6 +730,7 @@ fn build_tantivy_schema() -> Schema {
     schema_builder.add_text_field("title", doc_text_options.clone());
     schema_builder.add_text_field("name", STRING | STORED);
     schema_builder.add_text_field("qualified_name", STRING | STORED);
+    schema_builder.add_text_field("qualified_name_terms", TEXT);
     schema_builder.add_text_field("kind", STRING | STORED);
     schema_builder.add_text_field("signature", TEXT | STORED);
     schema_builder.add_text_field("body_text", doc_text_options.clone());
@@ -751,6 +757,7 @@ struct TantivySchemaFields {
     title: Field,
     name: Field,
     qualified_name: Field,
+    qualified_name_terms: Option<Field>,
     kind: Field,
     signature: Field,
     body_text: Field,
@@ -769,6 +776,7 @@ impl TantivySchemaFields {
             title: get_tantivy_doc_field(schema, "title")?,
             name: get_tantivy_doc_field(schema, "name")?,
             qualified_name: get_tantivy_doc_field(schema, "qualified_name")?,
+            qualified_name_terms: schema.get_field("qualified_name_terms").ok(),
             kind: get_tantivy_doc_field(schema, "kind")?,
             signature: get_tantivy_doc_field(schema, "signature")?,
             body_text: get_tantivy_doc_field(schema, "body_text")?,
@@ -841,6 +849,9 @@ fn build_tantivy_document(
                 schema_fields.line_start => u64::from(entry.line_start),
                 schema_fields.line_end => u64::from(entry.line_end),
             );
+            if let Some(qualified_name_terms) = schema_fields.qualified_name_terms {
+                document.add_text(qualified_name_terms, &entry.qualified_name);
+            }
             if let Some(doc_text) = &entry.doc {
                 document.add_text(schema_fields.doc_field, doc_text);
             }
@@ -935,6 +946,7 @@ pub fn search_tantivy_index_with_explain(
     let title = get_tantivy_doc_field(&schema, "title")?;
     let name = get_tantivy_doc_field(&schema, "name")?;
     let qualified_name = schema.get_field("qualified_name").ok();
+    let qualified_name_terms = schema.get_field("qualified_name_terms").ok();
     let signature = get_tantivy_doc_field(&schema, "signature")?;
     let body_text = get_tantivy_doc_field(&schema, "body_text")?;
     let doc_field = get_tantivy_doc_field(&schema, "doc")?;
@@ -951,6 +963,7 @@ pub fn search_tantivy_index_with_explain(
         SearchScope::All => {
             let mut fields = vec![title, body_text, name, signature, doc_field, code_field];
             fields.extend(qualified_name);
+            fields.extend(qualified_name_terms);
             fields
         }
         SearchScope::Doc => vec![title, body_text, doc_field],
@@ -961,16 +974,40 @@ pub fn search_tantivy_index_with_explain(
     if let Some(qualified_name) = qualified_name {
         query_parser.set_field_boost(qualified_name, 4.0);
     }
+    if let Some(qualified_name_terms) = qualified_name_terms {
+        // Keep individual qualified-name terms from dominating general text queries.
+        query_parser.set_field_boost(qualified_name_terms, 0.25);
+    }
     query_parser.set_field_boost(doc_field, 2.0);
     query_parser.set_field_boost(signature, signature_boost);
     query_parser.set_field_boost(body_text, 2.0);
     query_parser.set_field_boost(code_field, 1.0);
-    let parsed_query = query_parser.parse_query(query).map_err(|err| {
+    let query_error = |err| {
         io::Error::new(
             io::ErrorKind::Other,
             format!("failed to parse query '{query}': {err}"),
         )
-    })?;
+    };
+    let mut parsed_query = query_parser.parse_query(query).map_err(query_error)?;
+    if scope == SearchScope::All
+        && let Some(field) = qualified_name_terms
+        && query.split_whitespace().take(2).count() == 2
+        && query.split_whitespace().all(|word| {
+            !matches!(word, "AND" | "OR" | "NOT")
+                && !word.trim_matches('_').is_empty()
+                && word.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+        })
+    {
+        // Reward plain queries whose words all match within one qualified name.
+        let mut qualified_parser = QueryParser::for_index(&index, vec![field]);
+        qualified_parser.set_conjunction_by_default();
+        qualified_parser.set_field_boost(field, QUALIFIED_NAME_MATCH_BOOST);
+        let qualified_match = qualified_parser.parse_query(query).map_err(query_error)?;
+        parsed_query = Box::new(BooleanQuery::new(vec![
+            (Occur::Must, parsed_query),
+            (Occur::Should, qualified_match),
+        ]));
+    }
     let record_type = get_tantivy_doc_field(&schema, "record_type")?;
     let file_path = get_tantivy_doc_field(&schema, "file_path")?;
     let kind = get_tantivy_doc_field(&schema, "kind")?;
@@ -1483,6 +1520,48 @@ mod tests {
         assert_eq!(rust_hits[0].line_start, Some(100));
         assert_eq!(rust_hits[0].line_end, Some(110));
         assert_eq!(rust_hits[0].heading_line, None);
+
+        let _ = fs::remove_dir_all(&output_dir);
+    }
+
+    #[test]
+    fn ranks_python_methods_by_case_insensitive_qualified_name_terms() {
+        let output_dir = temp_path("search-index-qualified-name-terms");
+        let records = [
+            ("class", "Client", "Client", "class Client:"),
+            ("method", "fetch", "OtherClient.fetch", "def fetch(self):"),
+            ("function", "fetch", "fetch", "def fetch():"),
+            ("method", "fetch", "Client.fetch", "def fetch(self):"),
+        ]
+        .map(|(kind, name, qualified_name, signature)| {
+            SearchRecord::PythonIndexEntry(python_indexer::IndexEntry {
+                kind: kind.to_string(),
+                name: name.to_string(),
+                qualified_name: qualified_name.to_string(),
+                file: "client.py".to_string(),
+                line_start: 1,
+                line_end: 1,
+                signature: signature.to_string(),
+                doc_summary: None,
+                doc: None,
+            })
+        });
+        write_tantivy_index(&records, &output_dir, None).expect("index write should succeed");
+
+        for query in ["client fetch", "CLIENT FETCH", "fetch Client"] {
+            let hits = search_tantivy_index(&output_dir, query, 10, SearchScope::All)
+                .expect("source search should succeed");
+            assert_eq!(hits.len(), records.len());
+            assert_eq!(
+                hits[0].qualified_name.as_deref(),
+                Some("Client.fetch"),
+                "top result for {query}"
+            );
+
+            let hits = search_tantivy_index(&output_dir, query, 10, SearchScope::Doc)
+                .expect("documentation search should succeed");
+            assert!(hits.is_empty());
+        }
 
         let _ = fs::remove_dir_all(&output_dir);
     }

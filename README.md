@@ -153,6 +153,7 @@ Notes:
 
 - Queries run against `title`, `body_text`, and Rust `doc` fields use stemming, so inflected forms (for example `running` vs `run`) may match.
 - Source search hits include `qualified_name`; Python methods use their class-qualified form (for example `Client.fetch`) so identically named methods can be distinguished in text and JSON output.
+- The default search uses case-insensitive terms from Python qualified names, so `client fetch` can find `Client.fetch`. Rebuild an existing index to enable this matching.
 
 ### Convenience scripts
 
