@@ -25,11 +25,18 @@ for command in git rg cargo; do
     fi
 done
 
+checkout_corpus() {
+    local url=$1 directory=$2 commit=$3
+
+    git init "$directory"
+    git -C "$directory" remote add origin "$url"
+    git -C "$directory" fetch --depth=1 --no-tags origin "$commit"
+    git -C "$directory" checkout --detach "$commit"
+}
+
 mkdir -p "$benchmark_dir"
-git clone https://github.com/BurntSushi/ripgrep.git "$ripgrep_dir"
-git -C "$ripgrep_dir" checkout --detach "$ripgrep_commit"
-git clone https://github.com/python/mypy.git "$mypy_dir"
-git -C "$mypy_dir" checkout --detach "$mypy_commit"
+checkout_corpus https://github.com/BurntSushi/ripgrep.git "$ripgrep_dir" "$ripgrep_commit"
+checkout_corpus https://github.com/python/mypy.git "$mypy_dir" "$mypy_commit"
 
 rg_version=$(rg --version)
 printf 'Installed ripgrep: %s\n' "${rg_version%%$'\n'*}"

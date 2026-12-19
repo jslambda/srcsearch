@@ -14,8 +14,8 @@ fixture() {
 
 git() {
     printf 'git %s\n' "$*" >> "$command_log"
-    if [[ "$1" == clone ]]; then
-        mkdir -p "$3"
+    if [[ "$1" == init ]]; then
+        mkdir -p "$2"
     fi
 }
 
@@ -44,10 +44,16 @@ for benchmark_state in absent empty; do
     [[ -d "$test_workspace/.benchmark/mypy" ]]
     [[ "$output" == *'ripgrep 15.2.0'* ]]
     [[ "$output" == *'srcsearch 0.2.0'* ]]
-    command grep -q '^git clone https://github.com/BurntSushi/ripgrep.git ' "$command_log"
-    command grep -q '^git -C .* checkout --detach 3fce3b5bb0236da2df6d99672afb8a719642eca7$' "$command_log"
-    command grep -Fxq "git clone https://github.com/python/mypy.git $test_workspace/.benchmark/mypy" "$command_log"
-    command grep -Fxq "git -C $test_workspace/.benchmark/mypy checkout --detach d21cf1be4b62b4d0efe0f710468d567236fa05be" "$command_log"
+    ripgrep_dir="$test_workspace/.benchmark/ripgrep"
+    mypy_dir="$test_workspace/.benchmark/mypy"
+    ripgrep_commit=3fce3b5bb0236da2df6d99672afb8a719642eca7
+    mypy_commit=d21cf1be4b62b4d0efe0f710468d567236fa05be
+    command grep -Fxq "git -C $ripgrep_dir remote add origin https://github.com/BurntSushi/ripgrep.git" "$command_log"
+    command grep -Fxq "git -C $ripgrep_dir fetch --depth=1 --no-tags origin $ripgrep_commit" "$command_log"
+    command grep -Fxq "git -C $ripgrep_dir checkout --detach $ripgrep_commit" "$command_log"
+    command grep -Fxq "git -C $mypy_dir remote add origin https://github.com/python/mypy.git" "$command_log"
+    command grep -Fxq "git -C $mypy_dir fetch --depth=1 --no-tags origin $mypy_commit" "$command_log"
+    command grep -Fxq "git -C $mypy_dir checkout --detach $mypy_commit" "$command_log"
     command grep -q '^cargo build --manifest-path ' "$command_log"
 done
 
