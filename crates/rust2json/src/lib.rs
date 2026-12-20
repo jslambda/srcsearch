@@ -6,13 +6,16 @@ use proc_macro2::Span;
 use quote::ToTokens;
 use serde::Serialize;
 use syn::spanned::Spanned;
-use syn::{Attribute, Expr, ExprLit, File, Item, Lit, Meta};
+use syn::{Attribute, Expr, ExprLit, File, ImplItem, Item, Lit, Meta, TraitItem, Type};
 use walkdir::WalkDir;
 
 #[derive(Debug, Serialize)]
 pub struct IndexEntry {
     pub kind: String,
     pub name: String,
+    /// Source-level name for associated functions and items in inline modules.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub qualified_name: Option<String>,
     pub file: String,
     pub line_start: u32,
     pub line_end: u32,
@@ -69,20 +72,32 @@ pub fn write_index_to<W: Write>(
 
 fn index_file(path: &Path, parsed: &File) -> Vec<IndexEntry> {
     let mut entries = Vec::new();
+    index_items(path, &parsed.items, "", &mut entries);
+    entries
+}
 
-    for item in &parsed.items {
+fn index_items(path: &Path, items: &[Item], module: &str, entries: &mut Vec<IndexEntry>) {
+    for item in items {
         match item {
-            Item::Mod(item) => entries.push(build_entry(
-                "module",
-                &item.ident.to_string(),
-                path,
-                item.span(),
-                &item.attrs,
-                module_signature(item),
-            )),
+            Item::Mod(item) => {
+                let name = item.ident.to_string();
+                entries.push(build_entry(
+                    "module",
+                    &name,
+                    module,
+                    path,
+                    item.span(),
+                    &item.attrs,
+                    module_signature(item),
+                ));
+                if let Some((_, items)) = &item.content {
+                    index_items(path, items, &qualify(module, &name), entries);
+                }
+            }
             Item::Struct(item) => entries.push(build_entry(
                 "struct",
                 &item.ident.to_string(),
+                module,
                 path,
                 item.span(),
                 &item.attrs,
@@ -91,45 +106,93 @@ fn index_file(path: &Path, parsed: &File) -> Vec<IndexEntry> {
             Item::Enum(item) => entries.push(build_entry(
                 "enum",
                 &item.ident.to_string(),
+                module,
                 path,
                 item.span(),
                 &item.attrs,
                 type_signature(&item.ident.to_string(), &item.generics),
             )),
-            Item::Trait(item) => entries.push(build_entry(
-                "trait",
-                &item.ident.to_string(),
+            Item::Trait(item) => {
+                let name = item.ident.to_string();
+                entries.push(build_entry(
+                    "trait",
+                    &name,
+                    module,
+                    path,
+                    item.span(),
+                    &item.attrs,
+                    trait_signature(item),
+                ));
+                let qualifier = qualify(module, &name);
+                for member in &item.items {
+                    if let TraitItem::Fn(method) = member {
+                        entries.push(build_function_entry(
+                            path,
+                            &qualifier,
+                            &method.sig,
+                            method.span(),
+                            &method.attrs,
+                        ));
+                    }
+                }
+            }
+            Item::Fn(item) => entries.push(build_function_entry(
                 path,
+                module,
+                &item.sig,
                 item.span(),
                 &item.attrs,
-                trait_signature(item),
             )),
-            Item::Fn(item) => entries.push(build_entry(
-                "fn",
-                &item.sig.ident.to_string(),
-                path,
-                item.span(),
-                &item.attrs,
-                item.sig.to_token_stream().to_string(),
-            )),
-            Item::Impl(item) => entries.push(build_entry(
-                "impl",
-                &impl_name(item),
-                path,
-                item.span(),
-                &item.attrs,
-                impl_signature(item),
-            )),
+            Item::Impl(item) => {
+                entries.push(build_entry(
+                    "impl",
+                    &impl_name(item),
+                    "",
+                    path,
+                    item.span(),
+                    &item.attrs,
+                    impl_signature(item),
+                ));
+                let qualifier = impl_qualifier(module, item);
+                for member in &item.items {
+                    if let ImplItem::Fn(method) = member {
+                        entries.push(build_function_entry(
+                            path,
+                            &qualifier,
+                            &method.sig,
+                            method.span(),
+                            &method.attrs,
+                        ));
+                    }
+                }
+            }
             _ => {}
         }
     }
+}
 
-    entries
+fn build_function_entry(
+    path: &Path,
+    qualifier: &str,
+    signature: &syn::Signature,
+    span: Span,
+    attrs: &[Attribute],
+) -> IndexEntry {
+    build_entry(
+        "fn",
+        &signature.ident.to_string(),
+        qualifier,
+        path,
+        span,
+        attrs,
+        signature.to_token_stream().to_string(),
+    )
 }
 
 fn build_entry(
     kind: &str,
     name: &str,
+    qualifier: &str,
     file: &Path,
     span: Span,
     attrs: &[Attribute],
@@ -141,12 +204,54 @@ fn build_entry(
     IndexEntry {
         kind: kind.to_string(),
         name: name.to_string(),
+        qualified_name: (!qualifier.is_empty()).then(|| qualify(qualifier, name)),
         file: file.to_string_lossy().into_owned(),
         line_start,
         line_end,
         signature,
         doc_summary,
         doc,
+    }
+}
+
+fn qualify(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() {
+        name.to_string()
+    } else {
+        format!("{prefix}::{name}")
+    }
+}
+
+fn impl_qualifier(module: &str, item: &syn::ItemImpl) -> String {
+    let owner = match item.self_ty.as_ref() {
+        Type::Path(ty) if ty.qself.is_none() => {
+            // Use the type path without generic arguments, as in `Vec::new`.
+            let path = &ty.path;
+            let segments: Vec<_> = path
+                .segments
+                .iter()
+                .map(|seg| seg.ident.to_string())
+                .collect();
+            let name = segments.join("::");
+            if path.leading_colon.is_some() {
+                format!("::{name}")
+            } else if segments.len() == 1 {
+                qualify(module, &name)
+            } else {
+                name
+            }
+        }
+        ty => ty.to_token_stream().to_string(),
+    };
+    match &item.trait_ {
+        Some((_, trait_path, _)) => {
+            let trait_name = trait_path
+                .to_token_stream()
+                .to_string()
+                .replace(" :: ", "::");
+            format!("<{owner} as {trait_name}>")
+        }
+        None => owner,
     }
 }
 
@@ -251,6 +356,55 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
+    fn indexes_associated_functions_in_inline_modules() {
+        let parsed = syn::parse_file(
+            "mod api {
+    struct Client<T>(T);
+    trait First { fn fetch(&self); }
+    trait Second { fn fetch(&self) {} }
+    impl<T> Client<T> {
+        /// Fetch a value.
+        fn fetch(&self) {
+            let _value = &self.0;
+        }
+    }
+    impl<T> First for Client<T> { fn fetch(&self) {} }
+    impl<T> Second for Client<T> { fn fetch(&self) {} }
+}",
+        )
+        .expect("valid Rust");
+        let entries = index_file(Path::new("src/lib.rs"), &parsed);
+        assert_eq!(
+            entries.iter().filter(|entry| entry.kind == "impl").count(),
+            3
+        );
+
+        let names: Vec<_> = entries
+            .iter()
+            .filter(|entry| entry.kind == "fn")
+            .map(|entry| entry.qualified_name.as_deref().expect("qualified method"))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "api::First::fetch",
+                "api::Second::fetch",
+                "api::Client::fetch",
+                "<api::Client as First>::fetch",
+                "<api::Client as Second>::fetch",
+            ]
+        );
+        let method = entries
+            .iter()
+            .find(|entry| entry.qualified_name.as_deref() == Some("api::Client::fetch"))
+            .expect("inherent method");
+        assert_eq!(method.name, "fetch");
+        assert_eq!((method.line_start, method.line_end), (6, 9));
+        assert_eq!(method.doc.as_deref(), Some(" Fetch a value."));
+        assert!(method.signature.starts_with("fn fetch"));
+    }
+
+    #[test]
     fn extracts_docs() {
         let attrs: Vec<Attribute> = syn::parse_quote! {
             #[doc = " Line one "]
@@ -266,9 +420,7 @@ mod tests {
     #[test]
     fn builds_index_for_single_file() -> Result<(), Box<dyn std::error::Error>> {
         let mut path = std::env::temp_dir();
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)?
-            .as_nanos();
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         path.push(format!("rust2json_test_{unique}.rs"));
 
         let source = r#"
@@ -288,7 +440,11 @@ mod tests {
 
         let foo_entry = entries.iter().find(|entry| entry.name == "foo").unwrap();
         assert_eq!(foo_entry.kind, "fn");
-        assert!(foo_entry.file.ends_with(path.file_name().unwrap().to_string_lossy().as_ref()));
+        assert!(
+            foo_entry
+                .file
+                .ends_with(path.file_name().unwrap().to_string_lossy().as_ref())
+        );
 
         Ok(())
     }

@@ -260,7 +260,7 @@ impl From<&RustIndexEntry> for IndexEntryDef {
         Self {
             kind: entry.kind.clone(),
             name: entry.name.clone(),
-            qualified_name: None,
+            qualified_name: entry.qualified_name.clone(),
             file: entry.file.clone(),
             line_start: entry.line_start,
             line_end: entry.line_end,
@@ -276,6 +276,7 @@ impl From<IndexEntryDef> for RustIndexEntry {
         Self {
             kind: entry.kind,
             name: entry.name,
+            qualified_name: entry.qualified_name,
             file: entry.file,
             line_start: entry.line_start,
             line_end: entry.line_end,
@@ -323,6 +324,7 @@ fn clone_rust_index_entry(entry: &RustIndexEntry) -> RustIndexEntry {
     RustIndexEntry {
         kind: entry.kind.clone(),
         name: entry.name.clone(),
+        qualified_name: entry.qualified_name.clone(),
         file: entry.file.clone(),
         line_start: entry.line_start,
         line_end: entry.line_end,
@@ -826,6 +828,12 @@ fn build_tantivy_document(
                 schema_fields.line_start => u64::from(entry.line_start),
                 schema_fields.line_end => u64::from(entry.line_end),
             );
+            if let Some(qualified_name) = &entry.qualified_name {
+                document.add_text(schema_fields.qualified_name, qualified_name);
+                if let Some(field) = schema_fields.qualified_name_terms {
+                    document.add_text(field, qualified_name);
+                }
+            }
             if let Some(doc_text) = &entry.doc {
                 document.add_text(schema_fields.doc_field, doc_text);
             }
@@ -1309,6 +1317,7 @@ mod tests {
             SearchRecord::RustIndexEntry(IndexEntry {
                 kind: "fn".to_string(),
                 name: "write_tantivy_index".to_string(),
+                qualified_name: None,
                 file: "src/lib.rs".to_string(),
                 line_start: 10,
                 line_end: 20,
@@ -1455,6 +1464,7 @@ mod tests {
         let entry = IndexEntry {
             kind: "fn".to_string(),
             name: "add_one".to_string(),
+            qualified_name: None,
             file: "src/lib.rs".to_string(),
             line_start: 4,
             line_end: 6,
@@ -1491,6 +1501,7 @@ mod tests {
             SearchRecord::RustIndexEntry(IndexEntry {
                 kind: "fn".to_string(),
                 name: "search_tantivy_index".to_string(),
+                qualified_name: None,
                 file: "src/lib.rs".to_string(),
                 line_start: 100,
                 line_end: 110,
@@ -1567,11 +1578,56 @@ mod tests {
     }
 
     #[test]
+    fn searches_and_updates_rust_qualified_methods() -> super::AppResult<()> {
+        let root = temp_path("rust-qualified-methods");
+        fs::create_dir_all(&root)?;
+        let source = root.join("lib.rs");
+        let output_dir = root.join("index");
+        let initial = "struct Client;
+struct OtherClient;
+impl OtherClient { fn fetch(&self) {} }
+impl Client {
+    fn fetch(&self) {}
+}
+";
+        fs::write(&source, initial)?;
+        let records = super::index_project(&root)?.clone();
+        let round_trip: Vec<SearchRecord> = serde_json::from_slice(&serde_json::to_vec(&records)?)?;
+        write_tantivy_index(&round_trip, &output_dir, Some(&root))?;
+
+        let hits = search_tantivy_index(&output_dir, "CLIENT FETCH", 10, SearchScope::All)?;
+        assert_eq!(hits[0].qualified_name.as_deref(), Some("Client::fetch"));
+        assert_eq!(hits[0].line_start, Some(5));
+        assert!(hits.iter().any(|hit| hit.kind.as_deref() == Some("impl")));
+        assert!(
+            search_tantivy_index(&output_dir, "client fetch", 10, SearchScope::Doc)?.is_empty()
+        );
+
+        let exact = r#"qualified_name:"Client::fetch""#;
+        let hits = search_tantivy_index(&output_dir, exact, 10, SearchScope::All)?;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].qualified_name.as_deref(), Some("Client::fetch"));
+        let lowercase = r#"qualified_name:"client::fetch""#;
+        assert!(search_tantivy_index(&output_dir, lowercase, 10, SearchScope::All)?.is_empty());
+
+        fs::write(&source, initial.replace("    fn fetch", "    fn get"))?;
+        let updated = super::index_target(&source, &root)?;
+        update_tantivy_index(&updated, &output_dir, Some(&root), &["lib.rs".to_string()])?;
+        assert!(search_tantivy_index(&output_dir, exact, 10, SearchScope::All)?.is_empty());
+        let hits = search_tantivy_index(&output_dir, "client get", 10, SearchScope::All)?;
+        assert_eq!(hits[0].qualified_name.as_deref(), Some("Client::get"));
+
+        fs::remove_dir_all(&root)?;
+        Ok(())
+    }
+
+    #[test]
     fn searches_rust_name_case_sensitively() {
         let output_dir = temp_path("search-index-rust-name-case-sensitive");
         let records = vec![SearchRecord::RustIndexEntry(IndexEntry {
             kind: "struct".to_string(),
             name: "SearchClient".to_string(),
+            qualified_name: None,
             file: "src/lib.rs".to_string(),
             line_start: 1,
             line_end: 1,
@@ -1619,6 +1675,7 @@ mod tests {
             SearchRecord::RustIndexEntry(IndexEntry {
                 kind: "fn".to_string(),
                 name: "search_tantivy_index".to_string(),
+                qualified_name: None,
                 file: "src/lib.rs".to_string(),
                 line_start: 100,
                 line_end: 110,
@@ -1779,6 +1836,7 @@ mod tests {
         let rust_record = SearchRecord::RustIndexEntry(IndexEntry {
             kind: "fn".to_string(),
             name: "helper".to_string(),
+            qualified_name: None,
             file: "src/lib.rs".to_string(),
             line_start: 1,
             line_end: 1,
@@ -1805,6 +1863,7 @@ mod tests {
         let records = vec![SearchRecord::RustIndexEntry(IndexEntry {
             kind: "fn".to_string(),
             name: "helper".to_string(),
+            qualified_name: None,
             file: "src/lib.rs".to_string(),
             line_start: 1,
             line_end: 1,
