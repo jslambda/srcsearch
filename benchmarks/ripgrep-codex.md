@@ -54,37 +54,35 @@ search and share one `rg` line count.
 
 ## Current baseline
 
-Verified on 2026-12-19 with a clean `srcsearch` debug build at commit
-`5f5e9f0bd6b9147d8bcb38ae112560bfcd0a32dc`, a fresh index of the pinned
+Verified on 2026-12-20 with a `srcsearch` 0.2.0 debug build at commit
+`d56eb64fbe227a2fb06285ae8af29c84de383b66`, a fresh index of the pinned
 ripgrep checkout, and `rg` 16.0.0 (revision `669cb4c755`). Each `srcsearch`
 query used the default signature boost of `2.0` and returned 10 hits.
-Two runs reproduced all 26 scored `srcsearch` results, including targets
-absent from the top 10, and the scored `rg` ranks and hit counts.
-
 ### Fixed first queries
 
 | Task | `srcsearch` target ranks | `rg` target ranks in this run | `rg` lines |
 | --- | --- | --- | ---: |
-| 1. Cross-line search | `glue.rs` 2; `mod.rs` 4 | No line in either implementation unit | 13 |
-| 2. File types | “Manual filtering: file types” section 4 | First line in the section at result 8 | 54 |
+| 1. Cross-line search | `glue.rs` 5; `mod.rs` 2 | No line in either implementation unit | 13 |
+| 2. File types | “Manual filtering: file types” section absent from the top 10 | First line in the section at result 25 (line 350) | 54 |
 | 3. Exact error | Error construction absent from the top 10 | Error construction at result 1 | 1 |
 
 ### Type and method queries
 
 | Query | Source file | Impl line | Method line | Impl rank | Method rank | `rg` lines |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `SearcherBuilder build` | `crates/searcher/src/searcher/mod.rs` | 308 | 315 | 2 | — | 7 |
-| `OverrideBuilder add` | `crates/ignore/src/overrides.rs` | 119 | 142 | 1 | — | 1 |
-| `SummaryBuilder build` | `crates/printer/src/summary.rs` | 151 | 175 | 1 | — | 3 |
-| `WalkBuilder add` | `crates/ignore/src/walk.rs` | 545 | 722 | 1 | — | 3 |
-| `WalkParallel run` | `crates/ignore/src/walk.rs` | 1424 | 1428 | 2 | — | 0 |
-| `Types matched` | `crates/ignore/src/types.rs` | 224 | 263 | 2 | — | 2 |
-| `Gitignore matched` | `crates/ignore/src/gitignore.rs` | 90 | 202 | 2 | — | 6 |
-| `RegexMatcherBuilder build` | `crates/regex/src/matcher.rs` | 34 | 45 | 2 | — | 19 |
-| `RegexMatcherBuilder build` | `crates/pcre2/src/matcher.rs` | 20 | 37 | 3 | — | 19 |
-| `GlobMatcher is_match` | `crates/globset/src/glob.rs` | 140 | 142 | 1 | — | 0 |
-| `GlobSet is_match` | `crates/globset/src/lib.rs` | 314 | 342 | 2 | — | 0 |
+| `SearcherBuilder build` | `crates/searcher/src/searcher/mod.rs` | 308 | 315 | 3 | 1 | 7 |
+| `OverrideBuilder add` | `crates/ignore/src/overrides.rs` | 119 | 142 | 2 | 1 | 1 |
+| `SummaryBuilder build` | `crates/printer/src/summary.rs` | 151 | 175 | 3 | 1 | 3 |
+| `WalkBuilder add` | `crates/ignore/src/walk.rs` | 545 | 722 | 4 | 1 | 3 |
+| `WalkParallel run` | `crates/ignore/src/walk.rs` | 1424 | 1428 | 4 | 1 | 0 |
+| `Types matched` | `crates/ignore/src/types.rs` | 224 | 263 | 3 | 1 | 2 |
+| `Gitignore matched` | `crates/ignore/src/gitignore.rs` | 90 | 202 | 5 | 1 | 6 |
+| `RegexMatcherBuilder build` | `crates/regex/src/matcher.rs` | 34 | 45 | 7 | 1 | 19 |
+| `RegexMatcherBuilder build` | `crates/pcre2/src/matcher.rs` | 20 | 37 | 8 | 2 | 19 |
+| `GlobMatcher is_match` | `crates/globset/src/glob.rs` | 140 | 142 | 4 | 1 | 0 |
+| `GlobSet is_match` | `crates/globset/src/lib.rs` | 314 | 342 | 4 | 1 | 0 |
 
-All 11 `impl` blocks ranked in the top three. Every method definition was
-outside the top 10 as a separate `srcsearch` hit. The `rg` matches contained
-no method definitions.
+All 11 method definitions ranked ahead of their enclosing `impl` blocks.
+Ten methods ranked first and the PCRE2 `RegexMatcherBuilder::build` ranked
+second. The enclosing `impl` blocks ranked second through eighth. The
+`rg` matches contained no method definitions.
