@@ -152,8 +152,23 @@ Example JSON result payload:
 Notes:
 
 - Queries run against `title`, `body_text`, and Rust `doc` fields use stemming, so inflected forms (for example `running` vs `run`) may match.
-- Source search hits include `qualified_name`; Python methods use their class-qualified form (for example `Client.fetch`) so identically named methods can be distinguished in text and JSON output.
-- The default search uses case-insensitive terms from Python qualified names, so `client fetch` can find `Client.fetch`. Rebuild an existing index to enable this matching.
+- Search matches qualified-name terms case-insensitively. For example, `client fetch` finds Python's `Client.fetch`. Rust method hits point to the method definition and use names like `Widget::id` or `<Widget as Display>::fmt`.
+- Rust qualification uses inline module context and the written type path. Imports and out-of-line module paths are left unresolved, and generic arguments on the implementing type are omitted. Rebuild an existing index to pick up Rust method records and qualified names.
+
+#### Practical searches
+
+After indexing this repository into `index`, try these queries.
+
+```bash
+# Search documentation for how to update an index.
+cargo run -- search -i index --scope doc -q 'update index'
+
+# Find a Rust method using its type and method names.
+cargo run -- search -i index -q 'SignatureBoostArg value'
+
+# Match the method's exact, case-sensitive qualified name.
+cargo run -- search -i index -q 'qualified_name:"SignatureBoostArg::value"'
+```
 
 ### Convenience scripts
 
