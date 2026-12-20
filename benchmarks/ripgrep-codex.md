@@ -55,7 +55,7 @@ search and share one `rg` line count.
 ## Current baseline
 
 Verified on 2026-12-20 with a `srcsearch` 0.2.0 debug build at commit
-`d56eb64fbe227a2fb06285ae8af29c84de383b66`, a fresh index of the pinned
+`b6645ce5ee4b344c457aca54d816d721f1269f5e`, a fresh index of the pinned
 ripgrep checkout, and `rg` 16.0.0 (revision `669cb4c755`). Each `srcsearch`
 query used the default signature boost of `2.0` and returned 10 hits.
 ### Fixed first queries
