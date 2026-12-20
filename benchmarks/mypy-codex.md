@@ -54,12 +54,10 @@ its decorator on line 2626.
 
 ## Current baseline
 
-Verified on 2026-12-19 with a clean `srcsearch` debug build at commit
-`ec72469e1bb920e957ed0cbb7b4d0cb300d9e8dd`, a fresh index of the pinned
+Verified on 2026-12-20 with a `srcsearch` 0.2.0 debug build at commit
+`d56eb64fbe227a2fb06285ae8af29c84de383b66`, a fresh index of the pinned
 mypy checkout, and `rg` 16.0.0 (revision `669cb4c755`). Each `srcsearch`
 query used the default signature boost of `2.0` and returned 10 hits.
-Two runs reproduced all 30 scored `srcsearch` ranks, the scored `rg` ranks,
-and the hit counts.
 
 ### Fixed first queries
 
