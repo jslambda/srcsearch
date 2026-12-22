@@ -43,13 +43,17 @@ impl SignatureBoostArg {
     }
 }
 
+const DEFAULT_INDEX_DIR: &str = ".srcsearch";
+
 const CLI_USAGE_HELP: &str = concat!(
     "Examples:\n",
     "  srcsearch -q quickstart\n",
     "  srcsearch json --project-root . --output index.json\n",
     "  srcsearch json --project-dir . -o index.json\n",
+    "  srcsearch index\n",
     "  srcsearch index --project-root . --output-dir index\n",
     "  srcsearch index -p . -o index\n",
+    "  srcsearch update --changed-file src/lib.rs\n",
     "  srcsearch update --project-root . --index-dir index --changed-file src/lib.rs\n",
     "  srcsearch search --index-dir index --query quickstart --scope doc\n",
     "  srcsearch search -i index -q quickstart -s doc\n",
@@ -112,7 +116,7 @@ enum Commands {
             value_name = "PATH"
         )]
         project_root: PathBuf,
-        #[arg(long, short = 'o', value_name = "DIR")]
+        #[arg(long, short = 'o', default_value = DEFAULT_INDEX_DIR, value_name = "DIR")]
         output_dir: PathBuf,
     },
     Update {
@@ -124,7 +128,7 @@ enum Commands {
             value_name = "PATH"
         )]
         project_root: PathBuf,
-        #[arg(long, short = 'i', value_name = "DIR")]
+        #[arg(long, short = 'i', default_value = DEFAULT_INDEX_DIR, value_name = "DIR")]
         index_dir: PathBuf,
         #[arg(long = "changed-file", required = true, num_args = 1.., value_name = "PATH")]
         changed_files: Vec<String>,
@@ -133,7 +137,7 @@ enum Commands {
         about = "Search indexed content (stemming matches inflected forms in title/body/doc fields)"
     )]
     Search {
-        #[arg(long, short = 'i', default_value = ".srcsearch", value_name = "DIR")]
+        #[arg(long, short = 'i', default_value = DEFAULT_INDEX_DIR, value_name = "DIR")]
         index_dir: PathBuf,
         #[arg(long, short = 'q', value_name = "QUERY")]
         query: String,
@@ -395,6 +399,13 @@ mod tests {
     }
 
     #[test]
+    fn json_requires_an_output_file() {
+        let error = Cli::try_parse_args(["srcsearch", "json"]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+        assert!(error.to_string().contains("--output <FILE>"));
+    }
+
+    #[test]
     fn parses_index_subcommand() {
         let cli = Cli::try_parse_args([
             "srcsearch",
@@ -439,8 +450,8 @@ mod tests {
     }
 
     #[test]
-    fn defaults_project_dir_to_current_directory() {
-        let cli = Cli::parse_from(["srcsearch", "index", "-o", "index"]);
+    fn index_defaults_to_current_project_and_default_index_dir() {
+        let cli = Cli::try_parse_args(["srcsearch", "index"]).unwrap();
 
         match cli.command {
             Commands::Index {
@@ -448,7 +459,7 @@ mod tests {
                 output_dir,
             } => {
                 assert_eq!(project_root, PathBuf::from("."));
-                assert_eq!(output_dir, PathBuf::from("index"));
+                assert_eq!(output_dir, PathBuf::from(".srcsearch"));
             }
             Commands::Json { .. } | Commands::Update { .. } | Commands::Search { .. } => {
                 panic!("expected index subcommand")
@@ -514,6 +525,22 @@ mod tests {
                 panic!("expected update subcommand")
             }
         }
+    }
+
+    #[test]
+    fn update_defaults_to_dot_srcsearch() {
+        let cli =
+            Cli::try_parse_args(["srcsearch", "update", "--changed-file", "src/lib.rs"]).unwrap();
+        let Commands::Update {
+            index_dir,
+            changed_files,
+            ..
+        } = cli.command
+        else {
+            panic!("expected update subcommand");
+        };
+        assert_eq!(index_dir, PathBuf::from(".srcsearch"));
+        assert_eq!(changed_files, ["src/lib.rs"]);
     }
 
     #[test]

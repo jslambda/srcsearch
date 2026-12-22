@@ -19,6 +19,10 @@ The crate provides a binary named `srcsearch` with these subcommands:
 - `update` — incrementally update an existing Tantivy index for changed files
 - `search` — query a Tantivy index
 
+`index`, `update`, and `search` default to `.srcsearch` in the current
+working directory. Use `--output-dir` (`-o`) with `index` or `--index-dir`
+(`-i`) with `update` and `search` to select another directory.
+
 ### Build and run
 
 ```bash
@@ -26,6 +30,8 @@ cargo run -- --help
 ```
 
 ### 1) Generate a JSON output
+
+`json` requires an output file path via `--output` (`-o`).
 
 ```bash
 cargo run -- json --project-root . --output index.json
@@ -40,6 +46,12 @@ cargo run -- json -p . -o index.json
 ### 2) Build a Tantivy index directory
 
 ```bash
+cargo run -- index
+```
+
+To specify a different output directory, use either flag form.
+
+```bash
 cargo run -- index --project-root . --output-dir index
 ```
 
@@ -49,7 +61,7 @@ Short form:
 cargo run -- index -p . -o index
 ```
 
-> `--output-dir` must be empty (or not exist yet) when creating a fresh index.
+> The output directory must be empty or absent when creating a fresh index.
 
 The `index` and `json` commands exclude files matched by
 `.gitignore` rules in the project and its ancestor directories, including rules in
@@ -60,6 +72,12 @@ still apply even without `.gitignore` file. `update` only processes explicitly s
 the saved index, so rebuild an existing index after changing ignore rules.
 
 ### 3) Update an existing index after file changes
+
+```bash
+cargo run -- update --changed-file src/lib.rs
+```
+
+To update an index stored in another directory, supply its path.
 
 ```bash
 cargo run -- update \
@@ -82,7 +100,7 @@ under the current directory. Supply the query with `-q` or `--query`.
 Use `--index-dir` to search another index.
 
 ```bash
-srcsearch index -o .srcsearch
+srcsearch index
 srcsearch -q "quickstart guide"
 srcsearch -i index -q quickstart --scope doc
 ```
