@@ -77,7 +77,17 @@ cargo run -- update -p . -i index --changed-file src/lib.rs
 
 ### 4) Search the index
 
-Search all fields (default scope):
+`srcsearch` runs a search by default. It looks for an index in `.srcsearch`
+under the current directory. Supply the query with `-q` or `--query`.
+Use `--index-dir` to search another index.
+
+```bash
+srcsearch index -o .srcsearch
+srcsearch -q "quickstart guide"
+srcsearch -i index -q quickstart --scope doc
+```
+
+The explicit `search` command accepts the same options.
 
 ```bash
 cargo run -- search --index-dir index --query quickstart
