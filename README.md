@@ -77,7 +77,7 @@ the saved index, so rebuild an existing index after changing ignore rules.
 cargo run -- update --changed-file src/lib.rs
 ```
 
-To update an index stored in another directory, supply its path.
+The index directory defaults to `.srcsearch`. To update an index stored in another directory, supply its path:
 
 ```bash
 cargo run -- update \
