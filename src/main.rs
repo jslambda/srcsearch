@@ -1,6 +1,7 @@
+use std::ffi::OsString;
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
 use srcsearch::{
     SearchHit, SearchHitWithExplanation, SearchScope, index_project, index_target,
@@ -42,12 +43,17 @@ impl SignatureBoostArg {
     }
 }
 
+const DEFAULT_INDEX_DIR: &str = ".srcsearch";
+
 const CLI_USAGE_HELP: &str = concat!(
-    "Usage:\n",
+    "Examples:\n",
+    "  srcsearch -q quickstart\n",
     "  srcsearch json --project-root . --output index.json\n",
     "  srcsearch json --project-dir . -o index.json\n",
+    "  srcsearch index\n",
     "  srcsearch index --project-root . --output-dir index\n",
     "  srcsearch index -p . -o index\n",
+    "  srcsearch update --changed-file src/lib.rs\n",
     "  srcsearch update --project-root . --index-dir index --changed-file src/lib.rs\n",
     "  srcsearch search --index-dir index --query quickstart --scope doc\n",
     "  srcsearch search -i index -q quickstart -s doc\n",
@@ -60,11 +66,31 @@ const CLI_USAGE_HELP: &str = concat!(
     name = "srcsearch",
     version,
     about = "Index Rust and Markdown documentation",
+    override_usage = "srcsearch [SEARCH_OPTIONS] --query <QUERY>\n       srcsearch <COMMAND>",
     after_help = CLI_USAGE_HELP
 )]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
+}
+
+impl Cli {
+    /// Routes arguments to the search subcommand when no command is specified.
+    fn try_parse_args(
+        args: impl IntoIterator<Item = impl Into<OsString>>,
+    ) -> Result<Self, clap::Error> {
+        let mut args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let explicit_command_or_flag = args.get(1).is_some_and(|arg| {
+            matches!(
+                arg.to_str(),
+                Some("help" | "-h" | "--help" | "-V" | "--version")
+            ) || Self::command().find_subcommand(arg).is_some()
+        });
+        if !explicit_command_or_flag {
+            args.insert(1, "search".into());
+        }
+        Self::try_parse_from(args)
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -90,7 +116,7 @@ enum Commands {
             value_name = "PATH"
         )]
         project_root: PathBuf,
-        #[arg(long, short = 'o', value_name = "DIR")]
+        #[arg(long, short = 'o', default_value = DEFAULT_INDEX_DIR, value_name = "DIR")]
         output_dir: PathBuf,
     },
     Update {
@@ -102,7 +128,7 @@ enum Commands {
             value_name = "PATH"
         )]
         project_root: PathBuf,
-        #[arg(long, short = 'i', value_name = "DIR")]
+        #[arg(long, short = 'i', default_value = DEFAULT_INDEX_DIR, value_name = "DIR")]
         index_dir: PathBuf,
         #[arg(long = "changed-file", required = true, num_args = 1.., value_name = "PATH")]
         changed_files: Vec<String>,
@@ -111,7 +137,7 @@ enum Commands {
         about = "Search indexed content (stemming matches inflected forms in title/body/doc fields)"
     )]
     Search {
-        #[arg(long, short = 'i', value_name = "DIR")]
+        #[arg(long, short = 'i', default_value = DEFAULT_INDEX_DIR, value_name = "DIR")]
         index_dir: PathBuf,
         #[arg(long, short = 'q', value_name = "QUERY")]
         query: String,
@@ -198,7 +224,7 @@ fn format_search_hits_with_explanations(hits: &[SearchHitWithExplanation]) -> St
 
 /// Parses CLI arguments and dispatches to indexing, update, or configurable search workflows.
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let args = Cli::parse();
+    let args = Cli::try_parse_args(std::env::args_os()).unwrap_or_else(|error| error.exit());
 
     match args.command {
         Commands::Json {
@@ -273,15 +299,90 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn defaults_to_search_with_short_query_flag() {
+        let cli = Cli::try_parse_args(["srcsearch", "-q", "quickstart guide"]).unwrap();
+        let Commands::Search {
+            index_dir, query, ..
+        } = cli.command
+        else {
+            panic!("expected search subcommand");
+        };
+        assert_eq!(index_dir, PathBuf::from(".srcsearch"));
+        assert_eq!(query, "quickstart guide");
+    }
+
+    #[test]
+    fn defaults_to_search_with_search_flags() {
+        let cli = Cli::try_parse_args([
+            "srcsearch",
+            "-i",
+            "index",
+            "--query=quickstart",
+            "--scope",
+            "doc",
+            "--json",
+        ])
+        .unwrap();
+        let Commands::Search {
+            index_dir,
+            query,
+            scope,
+            json,
+            ..
+        } = cli.command
+        else {
+            panic!("expected search subcommand");
+        };
+        assert_eq!(index_dir, PathBuf::from("index"));
+        assert_eq!(query, "quickstart");
+        assert_eq!(scope, SearchScopeArg::Doc);
+        assert!(json);
+    }
+
+    #[test]
+    fn requires_a_search_query_flag() {
+        for args in [vec!["srcsearch"], vec!["srcsearch", "search"]] {
+            let missing = Cli::try_parse_args(args).unwrap_err();
+            assert_eq!(missing.kind(), ErrorKind::MissingRequiredArgument);
+            assert!(missing.to_string().contains("--query <QUERY>"));
+        }
+    }
+
+    #[test]
+    fn rejects_positional_search_queries() {
+        for args in [
+            vec!["srcsearch", "quickstart"],
+            vec!["srcsearch", "search", "quickstart"],
+        ] {
+            let positional = Cli::try_parse_args(args).unwrap_err();
+            assert_eq!(positional.kind(), ErrorKind::UnknownArgument);
+        }
+    }
+
+    #[test]
+    fn preserves_top_level_help_and_version() {
+        for flag in ["-h", "--help", "help"] {
+            let help = Cli::try_parse_args(["srcsearch", flag]).unwrap_err();
+            assert_eq!(help.kind(), ErrorKind::DisplayHelp);
+            assert!(help.to_string().contains("Commands:"));
+        }
+        for flag in ["-V", "--version"] {
+            let version = Cli::try_parse_args(["srcsearch", flag]).unwrap_err();
+            assert_eq!(version.kind(), ErrorKind::DisplayVersion);
+        }
+    }
+
+    #[test]
     fn parses_json_subcommand() {
-        let cli = Cli::parse_from([
+        let cli = Cli::try_parse_args([
             "srcsearch",
             "json",
             "--project-root",
             ".",
             "--output",
             "index.json",
-        ]);
+        ])
+        .unwrap();
 
         match cli.command {
             Commands::Json {
@@ -298,15 +399,23 @@ mod tests {
     }
 
     #[test]
+    fn json_requires_an_output_file() {
+        let error = Cli::try_parse_args(["srcsearch", "json"]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+        assert!(error.to_string().contains("--output <FILE>"));
+    }
+
+    #[test]
     fn parses_index_subcommand() {
-        let cli = Cli::parse_from([
+        let cli = Cli::try_parse_args([
             "srcsearch",
             "index",
             "--project-root",
             ".",
             "--output-dir",
             "index",
-        ]);
+        ])
+        .unwrap();
 
         match cli.command {
             Commands::Index {
@@ -341,8 +450,8 @@ mod tests {
     }
 
     #[test]
-    fn defaults_project_dir_to_current_directory() {
-        let cli = Cli::parse_from(["srcsearch", "index", "-o", "index"]);
+    fn index_defaults_to_current_project_and_default_index_dir() {
+        let cli = Cli::try_parse_args(["srcsearch", "index"]).unwrap();
 
         match cli.command {
             Commands::Index {
@@ -350,7 +459,7 @@ mod tests {
                 output_dir,
             } => {
                 assert_eq!(project_root, PathBuf::from("."));
-                assert_eq!(output_dir, PathBuf::from("index"));
+                assert_eq!(output_dir, PathBuf::from(".srcsearch"));
             }
             Commands::Json { .. } | Commands::Update { .. } | Commands::Search { .. } => {
                 panic!("expected index subcommand")
@@ -385,7 +494,7 @@ mod tests {
 
     #[test]
     fn parses_update_subcommand() {
-        let cli = Cli::parse_from([
+        let cli = Cli::try_parse_args([
             "srcsearch",
             "update",
             "--project-root",
@@ -396,7 +505,8 @@ mod tests {
             "src/lib.rs",
             "--changed-file",
             "README.md",
-        ]);
+        ])
+        .unwrap();
 
         match cli.command {
             Commands::Update {
@@ -418,15 +528,32 @@ mod tests {
     }
 
     #[test]
+    fn update_defaults_to_dot_srcsearch() {
+        let cli =
+            Cli::try_parse_args(["srcsearch", "update", "--changed-file", "src/lib.rs"]).unwrap();
+        let Commands::Update {
+            index_dir,
+            changed_files,
+            ..
+        } = cli.command
+        else {
+            panic!("expected update subcommand");
+        };
+        assert_eq!(index_dir, PathBuf::from(".srcsearch"));
+        assert_eq!(changed_files, ["src/lib.rs"]);
+    }
+
+    #[test]
     fn parses_search_subcommand_with_defaults() {
-        let cli = Cli::parse_from([
+        let cli = Cli::try_parse_args([
             "srcsearch",
             "search",
             "--index-dir",
             "index",
             "--query",
             "quickstart",
-        ]);
+        ])
+        .unwrap();
 
         match cli.command {
             Commands::Search {
@@ -722,6 +849,7 @@ mod tests {
         let mut command = Cli::command();
         let help = command.render_help().to_string();
 
+        assert!(help.contains("srcsearch -q quickstart"));
         assert!(help.contains("srcsearch json --project-root . --output index.json"));
         assert!(help.contains("srcsearch json --project-dir . -o index.json"));
         assert!(help.contains("srcsearch index --project-root . --output-dir index"));
