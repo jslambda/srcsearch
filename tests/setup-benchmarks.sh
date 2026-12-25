@@ -16,6 +16,16 @@ git() {
     printf 'git %s\n' "$*" >> "$command_log"
     if [[ "$1" == init ]]; then
         mkdir -p "$2"
+    elif [[ "$3" == checkout ]]; then
+        printf '%s\n' "$5" > "$2/mock-head"
+    elif [[ "$3" == rev-parse ]]; then
+        if [[ ! -f "$2/mock-head" ]]; then
+            command git "$@"
+        elif [[ "$4" == --show-toplevel ]]; then
+            printf '%s\n' "$2"
+        else
+            cat "$2/mock-head"
+        fi
     fi
 }
 
@@ -63,18 +73,54 @@ for benchmark_state in absent empty; do
     command grep -q '^cargo build --manifest-path ' "$command_log"
 done
 
-for entry in visible .hidden; do
+# Rerunning with all three pins should only inspect Git state and rebuild.
+: > "$command_log"
+"$test_workspace/scripts/setup-benchmarks" 2> "$test_workspace/warnings"
+[[ ! -s "$test_workspace/warnings" ]]
+if grep -Ev '^(git -C .* rev-parse |cargo build )' "$command_log"; then
+    exit 1
+fi
+grep -q '^cargo build ' "$command_log"
+
+# A real checkout at another revision must survive setup with its edits.
+test_workspace=$(fixture)
+command_log="$test_workspace/commands"
+pandas_dir="$test_workspace/.benchmark/pandas"
+mkdir -p "$test_workspace/.benchmark/unrelated"
+touch "$test_workspace/.benchmark/.hidden"
+command git init -q "$pandas_dir"
+echo original > "$pandas_dir/data"
+command git -C "$pandas_dir" add data
+command git -C "$pandas_dir" -c user.name=test -c user.email=test@example.com commit -qm initial
+head=$(command git -C "$pandas_dir" rev-parse HEAD)
+echo edited > "$pandas_dir/data"
+"$test_workspace/scripts/setup-benchmarks" 2> "$test_workspace/warnings"
+grep -Fq "Warning: leaving $pandas_dir at $head (expected $pandas_commit)" "$test_workspace/warnings"
+[[ $(command git -C "$pandas_dir" rev-parse HEAD) == "$head" ]]
+[[ $(cat "$pandas_dir/data") == edited && ! -e "$pandas_dir/mock-head" ]]
+[[ -d "$test_workspace/.benchmark/unrelated" && -f "$test_workspace/.benchmark/.hidden" ]]
+[[ $(grep -c ' fetch ' "$command_log") == 2 ]]
+grep -q '^cargo build ' "$command_log"
+
+for entry in file directory unborn symlink; do
     test_workspace=$(fixture)
     command_log="$test_workspace/commands"
-    export test_workspace command_log
+    command git init -q "$test_workspace"
+    command git -C "$test_workspace" -c user.name=test -c user.email=test@example.com commit -qm initial --allow-empty
     mkdir -p "$test_workspace/.benchmark"
-    touch "$test_workspace/.benchmark/$entry"
+    path="$test_workspace/.benchmark/ripgrep"
+    error='valid HEAD'
+    case "$entry" in
+        file) touch "$path" ;;
+        directory) mkdir "$path" ;;
+        unborn) command git init -q "$path" ;;
+        symlink) ln -s "$test_workspace/elsewhere" "$path"; error=symlink ;;
+    esac
     if "$test_workspace/scripts/setup-benchmarks" > "$test_workspace/output" 2>&1; then
-        printf 'Expected nonempty .benchmark to fail.\n' >&2
+        printf 'Expected %s at corpus path to fail.\n' "$entry" >&2
         exit 1
     fi
-    [[ ! -e "$command_log" ]]
-    command grep -q 'is not empty' "$test_workspace/output"
+    grep -Fq "$error" "$test_workspace/output"
 done
 
 test_workspace=$(fixture)

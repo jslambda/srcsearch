@@ -15,11 +15,6 @@ if [[ -L "$benchmark_dir" || ( -e "$benchmark_dir" && ! -d "$benchmark_dir" ) ]]
     exit 1
 fi
 
-if [[ -d "$benchmark_dir" && -n "$(find "$benchmark_dir" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
-    printf 'Error: %s is not empty.\n' "$benchmark_dir" >&2
-    exit 1
-fi
-
 for command in git rg cargo; do
     if ! command -v "$command" >/dev/null 2>&1; then
         printf 'Error: %s is required.\n' "$command" >&2
@@ -29,6 +24,27 @@ done
 
 checkout_corpus() {
     local url=$1 directory=$2 commit=$3
+
+    local root head
+
+    if [[ -L "$directory" ]]; then
+        printf 'Error: %s must not be a symlink.\n' "$directory" >&2
+        return 1
+    fi
+
+    if [[ -e "$directory" ]]; then
+        # Git can discover the parent repository in an ordinary subdirectory.
+        if ! root=$(git -C "$directory" rev-parse --show-toplevel 2>/dev/null) ||
+            [[ ! "$root" -ef "$directory" ]] ||
+            ! head=$(git -C "$directory" rev-parse --verify 'HEAD^{commit}' 2>/dev/null); then
+            printf 'Error: %s must be a Git checkout with a valid HEAD.\n' "$directory" >&2
+            return 1
+        fi
+        if [[ "$head" != "$commit" ]]; then
+            printf 'Warning: leaving %s at %s (expected %s).\n' "$directory" "$head" "$commit" >&2
+        fi
+        return 0
+    fi
 
     git init "$directory"
     git -C "$directory" remote add origin "$url"
