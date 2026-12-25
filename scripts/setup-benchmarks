@@ -7,6 +7,8 @@ ripgrep_dir="$benchmark_dir/ripgrep"
 ripgrep_commit=3fce3b5bb0236da2df6d99672afb8a719642eca7
 mypy_dir="$benchmark_dir/mypy"
 mypy_commit=d21cf1be4b62b4d0efe0f710468d567236fa05be
+pandas_dir="$benchmark_dir/pandas"
+pandas_commit=cf335f519551a2c0aaa6b05d0ff032b955b0d57c
 
 if [[ -L "$benchmark_dir" || ( -e "$benchmark_dir" && ! -d "$benchmark_dir" ) ]]; then
     printf 'Error: %s must be a directory, not a file or symlink.\n' "$benchmark_dir" >&2
@@ -37,6 +39,7 @@ checkout_corpus() {
 mkdir -p "$benchmark_dir"
 checkout_corpus https://github.com/BurntSushi/ripgrep.git "$ripgrep_dir" "$ripgrep_commit"
 checkout_corpus https://github.com/python/mypy.git "$mypy_dir" "$mypy_commit"
+checkout_corpus https://github.com/pandas-dev/pandas.git "$pandas_dir" "$pandas_commit"
 
 rg_version=$(rg --version)
 printf 'Installed ripgrep: %s\n' "${rg_version%%$'\n'*}"
