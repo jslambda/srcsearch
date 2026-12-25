@@ -7,14 +7,13 @@ queries in both guides. The benchmarks measure retrieval ranks and hit counts.
 
 ## Set up the candidate run
 
-1. Start at the `srcsearch` repository root. If `.benchmark/` is absent or
-   empty, run `scripts/setup-ripgrep-benchmark` to fetch both pinned corpora
-   and build `srcsearch`. This setup needs network access. If the checkouts
-   are already present, use `git -C .benchmark/<corpus> rev-parse HEAD` to
-   verify their revisions against the guides and `git -C .benchmark/<corpus>
-   status --short` to check for local changes. If you have only one corpus,
-   obtain the missing checkout at its documented revision before running
-   its benchmark.
+1. Run `scripts/setup-benchmarks` from the `srcsearch` repository root. It
+   fetches only missing ripgrep, mypy, and pandas checkouts at their pinned
+   commits under `.benchmark/`, then builds `srcsearch`. Existing checkouts
+   and local changes are preserved. The script warns if a revision differs
+   from its pin and rejects symlinks or invalid checkouts at corpus paths.
+   Before scoring, resolve revision warnings and check for local changes
+   with `git -C .benchmark/<corpus> status --short`.
 2. Run `cargo build` from the candidate checkout. Record its commit,
    whether it includes uncommitted changes, and the versions reported by
    `target/debug/srcsearch --version` and `rg --version`.
