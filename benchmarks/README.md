@@ -8,7 +8,7 @@ queries in both guides. The benchmarks measure retrieval ranks and hit counts.
 ## Set up the candidate run
 
 1. Start at the `srcsearch` repository root. If `.benchmark/` is absent or
-   empty, run `scripts/setup-ripgrep-benchmark` to fetch both pinned corpora
+   empty, run `scripts/setup-benchmarks` to fetch both pinned corpora
    and build `srcsearch`. This setup needs network access. If the checkouts
    are already present, use `git -C .benchmark/<corpus> rev-parse HEAD` to
    verify their revisions against the guides and `git -C .benchmark/<corpus>

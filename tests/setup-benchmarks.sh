@@ -8,7 +8,7 @@ fixture() {
     local dir
     dir=$(mktemp -d "$scratch/case.XXXXXX")
     mkdir -p "$dir/scripts"
-    cp "$workspace/scripts/setup-ripgrep-benchmark" "$dir/scripts/"
+    cp "$workspace/scripts/setup-benchmarks" "$dir/scripts/"
     printf '%s\n' "$dir"
 }
 
@@ -39,7 +39,7 @@ for benchmark_state in absent empty; do
     if [[ "$benchmark_state" == empty ]]; then
         mkdir -p "$test_workspace/.benchmark"
     fi
-    output=$("$test_workspace/scripts/setup-ripgrep-benchmark")
+    output=$("$test_workspace/scripts/setup-benchmarks")
     [[ -d "$test_workspace/.benchmark/ripgrep" ]]
     [[ -d "$test_workspace/.benchmark/mypy" ]]
     [[ "$output" == *'ripgrep 15.2.0'* ]]
@@ -63,7 +63,7 @@ for entry in visible .hidden; do
     export test_workspace command_log
     mkdir -p "$test_workspace/.benchmark"
     touch "$test_workspace/.benchmark/$entry"
-    if "$test_workspace/scripts/setup-ripgrep-benchmark" > "$test_workspace/output" 2>&1; then
+    if "$test_workspace/scripts/setup-benchmarks" > "$test_workspace/output" 2>&1; then
         printf 'Expected nonempty .benchmark to fail.\n' >&2
         exit 1
     fi
@@ -75,11 +75,11 @@ test_workspace=$(fixture)
 command_log="$test_workspace/commands"
 export test_workspace command_log
 ln -s "$test_workspace/elsewhere" "$test_workspace/.benchmark"
-if "$test_workspace/scripts/setup-ripgrep-benchmark" > "$test_workspace/output" 2>&1; then
+if "$test_workspace/scripts/setup-benchmarks" > "$test_workspace/output" 2>&1; then
     printf 'Expected symlinked .benchmark to fail.\n' >&2
     exit 1
 fi
 [[ ! -e "$command_log" ]]
 command grep -q 'not a file or symlink' "$test_workspace/output"
 
-printf 'setup-ripgrep-benchmark tests passed\n'
+printf 'setup-benchmarks tests passed\n'
