@@ -1,9 +1,10 @@
 # Evaluate a `srcsearch` change
 
-Use the current baseline sections in the [mypy benchmark](mypy-codex.md#current-baseline)
+Use the current baseline sections in the [mypy benchmark](mypy-codex.md#current-baseline),
+[pandas benchmark](pandas-codex.md#current-baseline),
 and the [ripgrep benchmark](ripgrep-codex.md#current-baseline). Compare the
 candidate against the fixed first queries and the class, type, and method
-queries in both guides. The benchmarks measure retrieval ranks and hit counts.
+queries in all three guides. The benchmarks measure retrieval ranks and hit counts.
 
 ## Set up the candidate run
 
@@ -20,8 +21,8 @@ queries in both guides. The benchmarks measure retrieval ranks and hit counts.
 3. Use a fresh index built by the candidate for each corpus. Run that corpus's
    queries from its checkout with the same index and candidate binary. For
    each corpus, start at the repository root and use the following setup.
-   Set `corpus=mypy` for the other run. The commands assume Cargo's default
-   target directory.
+   Repeat with `corpus=mypy` and `corpus=pandas`. The commands assume Cargo's
+   default target directory.
 
    ```sh
    corpus=ripgrep
